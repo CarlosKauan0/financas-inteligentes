@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Finanças Inteligentes">
+  <defs>
+    <radialGradient id="glow" cx="78%" cy="18%" r="60%">
+      <stop offset="0" stop-color="#34d399" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#34d399" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#0b111a"/>
+  <rect width="512" height="512" rx="112" fill="url(#glow)"/>
+  <rect x="131" y="271" width="54" height="103" rx="23" fill="#34d399"/>
+  <rect x="223" y="209" width="54" height="165" rx="23" fill="#10b981"/>
+  <rect x="315" y="133" width="54" height="241" rx="23" fill="#059669"/>
+  <circle cx="376" cy="146" r="32" fill="#fbbf24"/>
+  <circle cx="376" cy="146" r="15" fill="#0b111a"/>
+</svg>
