@@ -1,0 +1,447 @@
+"use server";
+
+import { Prisma } from "@prisma/client";
+import { revalidatePath } from "next/cache";
+import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { prisma } from "./prisma";
+import { buildPlan } from "./finance";
+import { addMonths, currentMonthKey, isValidMonthKey } from "./months";
+import { getActiveMonth } from "./queries";
+import { runRollover } from "./rollover";
+import {
+  checkLoginThrottle,
+  createSessionToken,
+  isAuthDisabled,
+  isPasswordValid,
+  SESSION_COOKIE,
+} from "./auth";
+
+// ---------------------------------------------------------------- helpers
+
+function text(value: FormDataEntryValue | null): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function numberFrom(value: FormDataEntryValue | null, fallback = 0): number {
+  if (typeof value !== "string") return fallback;
+  const raw = value.replace(/[^\d,.-]/g, "").trim();
+  if (!raw) return fallback;
+  const normalized = raw.includes(",") ? raw.replace(/\./g, "").replace(",", ".") : raw;
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function bool(value: FormDataEntryValue | null): boolean {
+  return value === "on" || value === "true" || value === "1";
+}
+
+function safePath(value: FormDataEntryValue | null, fallback = "/"): string {
+  const target = text(value);
+  return target.startsWith("/") && !target.startsWith("//") ? target : fallback;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function withParam(path: string, key: string, value: string): string {
+  const separator = path.includes("?") ? "&" : "?";
+  return `${path}${separator}${key}=${encodeURIComponent(value)}`;
+}
+
+async function syncInstallments(transactionId: string, db: Prisma.TransactionClient) {
+  const transaction = await db.transaction.findUnique({ where: { id: transactionId } });
+  if (!transaction) return;
+
+  const plan = buildPlan({
+    amount: transaction.amount,
+    installmentsTotal: transaction.installmentsTotal,
+    ownership: transaction.ownership,
+    splitMinePercent: transaction.splitMinePercent,
+    firstReferenceMonth: transaction.firstReferenceMonth,
+  });
+  const months = plan.map((item) => item.referenceMonth);
+
+  await db.installment.deleteMany({
+    where: { transactionId, referenceMonth: { notIn: months } },
+  });
+
+  for (const item of plan) {
+    await db.installment.upsert({
+      where: {
+        transactionId_referenceMonth: {
+          transactionId,
+          referenceMonth: item.referenceMonth,
+        },
+      },
+      update: {
+        number: item.number,
+        total: item.total,
+        amount: item.amount,
+        mineAmount: item.mineAmount,
+        thirdAmount: item.thirdAmount,
+      },
+      create: { transactionId, ...item },
+    });
+  }
+}
+
+// ---------------------------------------------------------------- autenticação
+
+export async function loginAction(formData: FormData) {
+  const nextUrl = safePath(formData.get("next"), "/");
+  if (isAuthDisabled()) redirect(nextUrl);
+
+  const headerStore = await headers();
+  const ip = headerStore.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  if (!checkLoginThrottle(ip)) redirect(withParam("/login", "erro", "muitas-tentativas"));
+
+  const password = text(formData.get("password"));
+  if (!password || !isPasswordValid(password)) {
+    redirect(`${withParam("/login", "erro", "senha")}&next=${encodeURIComponent(nextUrl)}`);
+  }
+
+  const token = await createSessionToken();
+  const cookieStore = await cookies();
+  cookieStore.set(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 30 * 24 * 60 * 60,
+  });
+  redirect(nextUrl);
+}
+
+export async function logoutAction() {
+  const cookieStore = await cookies();
+  cookieStore.delete(SESSION_COOKIE);
+  redirect("/login");
+}
+
+// ---------------------------------------------------------------- transações
+
+export async function createTransactionAction(formData: FormData) {
+  const back = safePath(formData.get("redirectTo"), "/despesas");
+  const description = text(formData.get("description"));
+  const amount = numberFrom(formData.get("amount"));
+  if (!description) redirect(withParam(back, "erro", "informe-uma-descricao"));
+  if (amount <= 0) redirect(withParam(back, "erro", "valor-invalido"));
+
+  const fallbackMonth = await getActiveMonth();
+  const month = isValidMonthKey(text(formData.get("month")))
+    ? text(formData.get("month"))
+    : fallbackMonth;
+  const kindInput = text(formData.get("kind"));
+  const kind = ["EXPENSE", "PIX_CREDIT", "INCOME"].includes(kindInput) ? kindInput : "EXPENSE";
+  const personRaw = text(formData.get("personId"));
+  const personId = personRaw && personRaw !== "none" ? personRaw : null;
+  const cardRaw = text(formData.get("cardId"));
+  const cardId = cardRaw && cardRaw !== "none" ? cardRaw : null;
+  const categoryRaw = text(formData.get("categoryId"));
+  const categoryId = categoryRaw && categoryRaw !== "none" ? categoryRaw : null;
+  const ownershipInput = text(formData.get("ownership"));
+  const ownership = ["MINE", "THIRD", "SPLIT"].includes(ownershipInput)
+    ? ownershipInput
+    : personId
+      ? "THIRD"
+      : "MINE";
+  const installmentsTotal = clamp(Math.round(numberFrom(formData.get("installments"), 1)), 1, 48);
+  const splitMinePercent = clamp(numberFrom(formData.get("splitMinePercent"), 50), 0, 100);
+  const deferredToNext = bool(formData.get("deferredToNext"));
+  const recurring = bool(formData.get("recurring"));
+  const firstReferenceMonth = deferredToNext ? addMonths(month, 1) : month;
+
+  await prisma.$transaction(async (db) => {
+    const transaction = await db.transaction.create({
+      data: {
+        description,
+        kind,
+        amount,
+        purchaseDate: new Date(),
+        firstReferenceMonth,
+        installmentsTotal: kind === "INCOME" ? 1 : installmentsTotal,
+        ownership,
+        splitMinePercent,
+        cardId: kind === "INCOME" ? null : cardId,
+        personId,
+        categoryId,
+        source: "MANUAL",
+        status: "CONFIRMED",
+        recurring,
+        deferredToNext,
+        notes: text(formData.get("notes")) || null,
+      },
+    });
+    await syncInstallments(transaction.id, db);
+  });
+
+  revalidatePath("/", "layout");
+  redirect(withParam(back, "ok", "criado"));
+}
+
+export async function updateTransactionAction(formData: FormData) {
+  const id = text(formData.get("id"));
+  const back = safePath(formData.get("redirectTo"), "/despesas");
+  if (!id) redirect(back);
+
+  const transaction = await prisma.transaction.findUnique({ where: { id } });
+  if (!transaction) redirect(withParam(back, "erro", "transacao-nao-encontrada"));
+
+  const description = text(formData.get("description")) || transaction.description;
+  const amount = numberFrom(formData.get("amount"), transaction.amount);
+  if (amount <= 0) redirect(withParam(`/lancamento/${id}`, "erro", "valor-invalido"));
+
+  const kindInput = text(formData.get("kind"));
+  const kind = ["EXPENSE", "PIX_CREDIT", "INCOME"].includes(kindInput) ? kindInput : transaction.kind;
+  const personRaw = text(formData.get("personId"));
+  const personId = personRaw && personRaw !== "none" ? personRaw : null;
+  const cardRaw = text(formData.get("cardId"));
+  const cardId = cardRaw && cardRaw !== "none" ? cardRaw : null;
+  const ownershipInput = text(formData.get("ownership"));
+  const ownership = ["MINE", "THIRD", "SPLIT"].includes(ownershipInput)
+    ? ownershipInput
+    : transaction.ownership;
+  const installmentsTotal = clamp(
+    Math.round(numberFrom(formData.get("installments"), transaction.installmentsTotal)),
+    1,
+    48,
+  );
+  const firstReferenceMonth = isValidMonthKey(text(formData.get("month")))
+    ? text(formData.get("month"))
+    : transaction.firstReferenceMonth;
+
+  await prisma.$transaction(async (db) => {
+    await db.transaction.update({
+      where: { id },
+      data: {
+        description,
+        amount,
+        kind,
+        firstReferenceMonth,
+        installmentsTotal: kind === "INCOME" ? 1 : installmentsTotal,
+        ownership,
+        splitMinePercent: clamp(numberFrom(formData.get("splitMinePercent"), transaction.splitMinePercent), 0, 100),
+        cardId: kind === "INCOME" ? null : cardId,
+        personId,
+        categoryId: text(formData.get("categoryId")) || null,
+        recurring: bool(formData.get("recurring")),
+        deferredToNext: bool(formData.get("deferredToNext")),
+        notes: text(formData.get("notes")) || null,
+      },
+    });
+    await syncInstallments(id, db);
+  });
+
+  revalidatePath("/", "layout");
+  redirect(withParam(back, "ok", "atualizado"));
+}
+
+export async function triageAction(formData: FormData) {
+  const id = text(formData.get("transactionId"));
+  const target = text(formData.get("target"));
+  const back = safePath(formData.get("redirectTo"), "/inbox");
+  if (!id) redirect(back);
+
+  const transaction = await prisma.transaction.findUnique({ where: { id } });
+  if (!transaction) redirect(back);
+
+  let personId: string | null = null;
+  let ownership = "MINE";
+  let splitMinePercent = transaction.splitMinePercent;
+
+  if (target === "split") {
+    const person = text(formData.get("personId"));
+    personId = person && person !== "none" ? person : transaction.personId;
+    ownership = "SPLIT";
+    splitMinePercent = clamp(numberFrom(formData.get("splitMinePercent"), 50), 0, 100);
+  } else if (target !== "me" && target) {
+    personId = target;
+    ownership = "THIRD";
+  }
+
+  await prisma.$transaction(async (db) => {
+    await db.transaction.update({
+      where: { id },
+      data: {
+        personId,
+        ownership,
+        splitMinePercent,
+        status: "CONFIRMED",
+        source: transaction.source === "OPEN_FINANCE" ? "OPEN_FINANCE" : "INBOX",
+      },
+    });
+    await syncInstallments(id, db);
+  });
+
+  revalidatePath("/", "layout");
+  redirect(withParam(back, "ok", "triado"));
+}
+
+export async function toggleInstallmentPaidAction(formData: FormData) {
+  const id = text(formData.get("installmentId"));
+  const back = safePath(formData.get("redirectTo"), "/receber");
+  if (!id) redirect(back);
+
+  const installment = await prisma.installment.findUnique({ where: { id } });
+  if (!installment) redirect(back);
+
+  await prisma.installment.update({ where: { id }, data: { paid: !installment.paid } });
+  revalidatePath("/", "layout");
+  redirect(back);
+}
+
+export async function setPersonPaidAction(formData: FormData) {
+  const personId = text(formData.get("personId"));
+  const month = text(formData.get("month"));
+  const back = safePath(formData.get("redirectTo"), "/receber");
+  const paid = bool(formData.get("paid"));
+  if (!personId || !isValidMonthKey(month)) redirect(back);
+
+  const rows = await prisma.installment.findMany({
+    where: {
+      referenceMonth: month,
+      thirdAmount: { gt: 0 },
+      transaction: { personId },
+    },
+    select: { id: true },
+  });
+
+  if (rows.length > 0) {
+    await prisma.installment.updateMany({
+      where: { id: { in: rows.map((row) => row.id) } },
+      data: { paid },
+    });
+  }
+
+  revalidatePath("/", "layout");
+  redirect(back);
+}
+
+export async function deleteTransactionAction(formData: FormData) {
+  const id = text(formData.get("id"));
+  const back = safePath(formData.get("redirectTo"), "/despesas");
+  if (!id) redirect(back);
+  await prisma.transaction.delete({ where: { id } }).catch(() => null);
+  revalidatePath("/", "layout");
+  redirect(withParam(back, "ok", "excluido"));
+}
+
+// ---------------------------------------------------------------- virada de mês
+
+export async function rolloverAction() {
+  const result = await runRollover();
+  revalidatePath("/", "layout");
+  redirect(
+    `/?mes=${result.to}&virada=${result.archived}-${result.recurringCreated}`,
+  );
+}
+
+export async function setActiveMonthAction(formData: FormData) {
+  const month = text(formData.get("month"));
+  if (!isValidMonthKey(month)) redirect("/config?erro=mes-invalido");
+
+  await prisma.setting.upsert({
+    where: { key: "activeMonth" },
+    update: { value: month },
+    create: { key: "activeMonth", value: month },
+  });
+  revalidatePath("/", "layout");
+  redirect(`/?mes=${month}&ok=mes-definido`);
+}
+
+// ---------------------------------------------------------------- configurações
+
+export async function updateProfileAction(formData: FormData) {
+  const profile = await prisma.userProfile.findUnique({ where: { id: "me" } });
+  await prisma.userProfile.upsert({
+    where: { id: "me" },
+    update: {
+      name: text(formData.get("name")) || profile?.name || "Você",
+      pixKey: text(formData.get("pixKey")) || null,
+      monthlyIncome: Math.max(0, numberFrom(formData.get("monthlyIncome"), profile?.monthlyIncome ?? 0)),
+      safetyMargin: clamp(numberFrom(formData.get("safetyMargin"), profile?.safetyMargin ?? 20), 0, 90),
+      whatsapp: text(formData.get("whatsapp")) || null,
+    },
+    create: {
+      id: "me",
+      name: text(formData.get("name")) || "Você",
+      pixKey: text(formData.get("pixKey")) || null,
+      monthlyIncome: Math.max(0, numberFrom(formData.get("monthlyIncome"), 0)),
+      safetyMargin: clamp(numberFrom(formData.get("safetyMargin"), 20), 0, 90),
+      whatsapp: text(formData.get("whatsapp")) || null,
+    },
+  });
+  revalidatePath("/", "layout");
+  redirect("/config?ok=perfil");
+}
+
+export async function createPersonAction(formData: FormData) {
+  const name = text(formData.get("name"));
+  if (!name) redirect("/config?erro=nome-obrigatorio");
+  await prisma.person.create({
+    data: {
+      name,
+      emoji: text(formData.get("emoji")) || "🟢",
+      color: text(formData.get("color")) || "#34d399",
+      kind: text(formData.get("kind")) === "RECURRING" ? "RECURRING" : "THIRD",
+      whatsapp: text(formData.get("whatsapp")) || null,
+    },
+  });
+  revalidatePath("/", "layout");
+  redirect("/config?ok=pessoa");
+}
+
+export async function togglePersonActiveAction(formData: FormData) {
+  const id = text(formData.get("id"));
+  if (!id) redirect("/config");
+  const person = await prisma.person.findUnique({ where: { id } });
+  if (person) await prisma.person.update({ where: { id }, data: { active: !person.active } });
+  revalidatePath("/", "layout");
+  redirect("/config?ok=pessoa");
+}
+
+export async function createCardAction(formData: FormData) {
+  const name = text(formData.get("name"));
+  if (!name) redirect("/config?erro=nome-obrigatorio");
+  await prisma.card.create({
+    data: {
+      name,
+      issuer: text(formData.get("issuer")) || null,
+      emoji: text(formData.get("emoji")) || "🔴",
+      color: text(formData.get("color")) || "#fb7185",
+      limitAmount: Math.max(0, numberFrom(formData.get("limitAmount"), 0)),
+      closingDay: clamp(Math.round(numberFrom(formData.get("closingDay"), 25)), 1, 31),
+      dueDay: clamp(Math.round(numberFrom(formData.get("dueDay"), 5)), 1, 31),
+    },
+  });
+  revalidatePath("/", "layout");
+  redirect("/config?ok=cartao");
+}
+
+export async function updateCardAction(formData: FormData) {
+  const id = text(formData.get("id"));
+  if (!id) redirect("/config");
+  await prisma.card.update({
+    where: { id },
+    data: {
+      limitAmount: Math.max(0, numberFrom(formData.get("limitAmount"), 0)),
+      closingDay: clamp(Math.round(numberFrom(formData.get("closingDay"), 25)), 1, 31),
+      dueDay: clamp(Math.round(numberFrom(formData.get("dueDay"), 5)), 1, 31),
+    },
+  });
+  revalidatePath("/", "layout");
+  redirect("/config?ok=cartao");
+}
+
+// ---------------------------------------------------------------- utilidades
+
+export async function ensureCurrentCycle() {
+  const month = currentMonthKey();
+  await prisma.monthlyCycle.upsert({
+    where: { month },
+    update: {},
+    create: { month, status: "OPEN" },
+  });
+}
