@@ -1,0 +1,8 @@
+# Normaliza fins de linha no repositório.
+* text=auto
+
+# Scripts POSIX precisam de LF para rodar no bash/Linux.
+*.sh text eol=lf
+
+# Scripts PowerShell usam CRLF no Windows.
+*.ps1 text eol=crlf
