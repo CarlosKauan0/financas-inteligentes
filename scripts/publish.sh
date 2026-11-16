@@ -54,31 +54,31 @@ else
   ok "nada pendente para commitar"
 fi
 
-# ---------------------------------------------------------------- GitHub CLI
-step "Verificando o GitHub CLI"
-if ! command -v gh >/dev/null 2>&1; then
-  warn "GitHub CLI (gh) nao instalado."
-  echo
-  echo "Publique manualmente:"
-  echo "  1. Crie o repositorio em https://github.com/new (vazio, sem README)."
-  echo "  2. Rode:"
-  echo "     git remote add origin https://github.com/SEU_USUARIO/$REPO_NAME.git"
-  echo "     git push -u origin $BRANCH"
-  echo
-  echo "Ou instale o gh e rode este script novamente:"
-  echo "  https://cli.github.com/"
-  echo "  gh auth login"
-  exit 1
-fi
-ok "gh encontrado"
-
-if ! gh auth status >/dev/null 2>&1; then
-  fail "Voce nao esta autenticado no GitHub. Rode: gh auth login"
-fi
-ok "autenticado no GitHub"
-
 # ---------------------------------------------------------------- remote
 if ! git remote get-url origin >/dev/null 2>&1; then
+  # Sem remote ainda: precisamos do gh para criar o repositorio.
+  step "Verificando o GitHub CLI"
+  if ! command -v gh >/dev/null 2>&1; then
+    warn "GitHub CLI (gh) nao instalado."
+    echo
+    echo "Publique manualmente:"
+    echo "  1. Crie o repositorio em https://github.com/new (vazio, sem README)."
+    echo "  2. Rode:"
+    echo "     git remote add origin https://github.com/SEU_USUARIO/$REPO_NAME.git"
+    echo "     git push -u origin $BRANCH"
+    echo
+    echo "Ou instale o gh e rode este script novamente:"
+    echo "  https://cli.github.com/"
+    echo "  gh auth login"
+    exit 1
+  fi
+  ok "gh encontrado"
+
+  if ! gh auth status >/dev/null 2>&1; then
+    fail "Voce nao esta autenticado no GitHub. Rode: gh auth login"
+  fi
+  ok "autenticado no GitHub"
+
   step "Criando repositorio remoto"
   if gh repo view "$REPO_NAME" >/dev/null 2>&1; then
     URL="$(gh repo view "$REPO_NAME" --json url -q .url)"

@@ -91,36 +91,35 @@ if ($status) {
   Write-Ok "nada pendente para commitar"
 }
 
-# ---------------------------------------------------------------- GitHub CLI
-Write-Step "Verificando o GitHub CLI"
-if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
-  Write-Warn "GitHub CLI (gh) nao instalado."
-  Write-Host ""
-  Write-Host "Publique manualmente:" -ForegroundColor White
-  Write-Host "  1. Crie o repositorio em https://github.com/new (vazio, sem README)."
-  Write-Host "  2. Rode:"
-  Write-Host "     git remote add origin https://github.com/SEU_USUARIO/$RepoName.git"
-  Write-Host "     git push -u origin $Branch"
-  Write-Host ""
-  Write-Host "Ou instale o gh e rode este script novamente:"
-  Write-Host "  winget install --id GitHub.cli"
-  Write-Host "  gh auth login"
-  exit 1
-}
-Write-Ok "gh encontrado"
-
-gh auth status 2>$null | Out-Null
-if ($LASTEXITCODE -ne 0) {
-  Fail "Voce nao esta autenticado no GitHub. Rode: gh auth login"
-}
-Write-Ok "autenticado no GitHub"
-
 # ---------------------------------------------------------------- remote
 $origin = ""
-$originError = $null
-try { $origin = (git remote get-url origin 2>$null) } catch { $originError = $_ }
+try { $origin = (git remote get-url origin 2>$null) } catch { $origin = "" }
 
 if ([string]::IsNullOrWhiteSpace($origin)) {
+  # Sem remote ainda: precisamos do gh para criar o repositorio.
+  Write-Step "Verificando o GitHub CLI"
+  if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
+    Write-Warn "GitHub CLI (gh) nao instalado."
+    Write-Host ""
+    Write-Host "Publique manualmente:" -ForegroundColor White
+    Write-Host "  1. Crie o repositorio em https://github.com/new (vazio, sem README)."
+    Write-Host "  2. Rode:"
+    Write-Host "     git remote add origin https://github.com/SEU_USUARIO/$RepoName.git"
+    Write-Host "     git push -u origin $Branch"
+    Write-Host ""
+    Write-Host "Ou instale o gh e rode este script novamente:"
+    Write-Host "  winget install --id GitHub.cli"
+    Write-Host "  gh auth login"
+    exit 1
+  }
+  Write-Ok "gh encontrado"
+
+  gh auth status 2>$null | Out-Null
+  if ($LASTEXITCODE -ne 0) {
+    Fail "Voce nao esta autenticado no GitHub. Rode: gh auth login"
+  }
+  Write-Ok "autenticado no GitHub"
+
   Write-Step "Criando repositorio remoto"
   gh repo view $RepoName 2>$null | Out-Null
   $repoExists = ($LASTEXITCODE -eq 0)
