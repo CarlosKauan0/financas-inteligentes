@@ -1,0 +1,52 @@
+# Dependências
+node_modules/
+.pnp
+.pnp.js
+
+# Build
+.next/
+out/
+build/
+dist/
+*.tsbuildinfo
+next-env.d.ts
+
+# Banco local (SQLite)
+prisma/*.db
+prisma/*.db-journal
+prisma/migrations/*/migration_lock.toml
+
+# Variáveis sensíveis — NUNCA commitar
+.env
+.env.local
+.env.*.local
+.env.production
+.env.development
+
+# Android / Capacitor gerados
+android/
+ios/
+.capacitor/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# SO / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Vercel
+.vercel
+
+# Temporários
+*.swp
+*.swo
+tmp/
