@@ -1,0 +1,136 @@
+// Prisma schema — compatível com SQLite (dev) e PostgreSQL/Supabase (produção).
+// Para trocar de provider: npm run db:provider postgresql
+// (o script ajusta provider + url e adiciona directUrl para migrations no Supabase)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// Perfil do dono do app (single-user)
+model UserProfile {
+  id              String   @id @default("me")
+  name            String   @default("Você")
+  pixKey          String?
+  monthlyIncome   Float    @default(0)
+  safetyMargin    Float    @default(20) // % da renda mantida como reserva
+  whatsapp        String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+// Terceiros, o próprio usuário e fontes de receita recorrente
+model Person {
+  id           String        @id @default(cuid())
+  name         String
+  emoji        String        @default("🟢")
+  color        String        @default("#34d399")
+  kind         String        @default("THIRD") // THIRD | SELF | RECURRING
+  whatsapp     String?
+  active       Boolean       @default(true)
+  transactions Transaction[]
+  createdAt    DateTime      @default(now())
+}
+
+model Card {
+  id           String        @id @default(cuid())
+  name         String
+  issuer       String?
+  emoji        String        @default("🔴")
+  color        String        @default("#fb7185")
+  limitAmount  Float         @default(0)
+  closingDay   Int           @default(25)
+  dueDay       Int           @default(5)
+  externalId   String?       @unique // id da conta/cartão no Pluggy
+  active       Boolean       @default(true)
+  transactions Transaction[]
+  createdAt    DateTime      @default(now())
+}
+
+model Category {
+  id           String        @id @default(cuid())
+  name         String
+  emoji        String        @default("📦")
+  color        String        @default("#94a3b8")
+  transactions Transaction[]
+}
+
+// Compra, Pix no crédito, despesa avulsa ou receita.
+// As parcelas mensais ficam materializadas em Installment.
+model Transaction {
+  id                  String        @id @default(cuid())
+  description         String
+  kind                String        @default("EXPENSE") // EXPENSE | PIX_CREDIT | INCOME
+  amount              Float // valor total da compra / receita
+  purchaseDate        DateTime      @default(now())
+  firstReferenceMonth String // YYYY-MM
+  installmentsTotal   Int           @default(1)
+  ownership           String        @default("MINE") // MINE | THIRD | SPLIT
+  splitMinePercent    Float         @default(50)
+  cardId              String?
+  card                Card?         @relation(fields: [cardId], references: [id], onDelete: SetNull)
+  personId            String?
+  person              Person?       @relation(fields: [personId], references: [id], onDelete: SetNull)
+  categoryId          String?
+  category            Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  source              String        @default("MANUAL") // MANUAL | OPEN_FINANCE | IMPORT | INBOX
+  status              String        @default("CONFIRMED") // PENDING_TRIAGE | CONFIRMED
+  recurring           Boolean       @default(false)
+  deferredToNext      Boolean       @default(false) // "somente no próximo mês"
+  notes               String?
+  externalId          String?       @unique // id da transação no Pluggy
+  installments        Installment[]
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  @@index([firstReferenceMonth])
+  @@index([status])
+}
+
+// Uma linha por mês de cada compra/receita. É a base do motor de parcelas:
+// o rollover apenas arquiva as concluídas e cria as recorrentes/retidas.
+model Installment {
+  id              String      @id @default(cuid())
+  transactionId   String
+  transaction     Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  referenceMonth  String // YYYY-MM
+  number          Int // parcela atual (1..total)
+  total           Int
+  amount          Float // valor integral cobrado (inclui terceiros)
+  mineAmount      Float @default(0)
+  thirdAmount     Float @default(0)
+  paid            Boolean     @default(false) // terceiro já pagou / receita já recebida
+  archived        Boolean     @default(false)
+  notes           String?
+  createdAt       DateTime    @default(now())
+
+  @@unique([transactionId, referenceMonth])
+  @@index([referenceMonth, archived])
+}
+
+// Ciclo mensal: controle de fechamento e virada
+model MonthlyCycle {
+  id          String    @id @default(cuid())
+  month       String    @unique
+  status      String    @default("OPEN") // OPEN | CLOSED
+  closedAt    DateTime?
+  notes       String?
+  createdAt   DateTime  @default(now())
+}
+
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  action    String
+  detail    String
+  createdAt DateTime @default(now())
+}
