@@ -1,0 +1,214 @@
+import Link from "next/link";
+import AppShell from "@/components/AppShell";
+import { MonthNav } from "@/components/MonthNav";
+import { Badge, Legend, Progress, SectionTitle, Stat } from "@/components/ui";
+import { brl, installmentLabel, pct } from "@/lib/finance";
+import { addMonths, monthLabel } from "@/lib/months";
+import { getDashboardData } from "@/lib/queries";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Cartões" };
+
+export default async function CartoesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ mes?: string }>;
+}) {
+  const params = await searchParams;
+  const data = await getDashboardData(params.mes);
+  const { summary } = data;
+
+  return (
+    <AppShell>
+      <div className="animate-fade-up space-y-6">
+        <header className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-medium uppercase tracking-[0.15em] text-coral/90">
+              💳 Cartões
+            </p>
+            <h1 className="mt-0.5 text-xl font-black tracking-tight text-slate-50 sm:text-2xl">
+              Faturas e limites
+            </h1>
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              {summary.cards.length} cartão(ões) com movimento · fatura cheia x sua parte.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <MonthNav month={data.month} basePath="/cartoes" activeMonth={data.activeMonth} />
+            <Link href="/config" className="btn btn-ghost btn-xs">
+              + Cartão
+            </Link>
+          </div>
+        </header>
+
+        <section className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          <Stat label="Fatura total" value={brl(summary.faturaTotal)} emoji="🧾" tone="coral" />
+          <Stat label="Sua parte" value={brl(summary.minhaParteCartoes)} emoji="⭐" tone="mint" />
+          <Stat label="Terceiros" value={brl(summary.terceirosCartoes)} emoji="👥" tone="sun" hint="Risco de caixa se atrasarem" />
+          <Stat label="Risco s/ renda" value={`${summary.thirdRiskPercent.toFixed(0)}%`} emoji="🚨" hint="Ideal abaixo de 20%" />
+        </section>
+
+        <div className="space-y-4">
+          {data.cards.map((card) => {
+            const cardData = summary.cards.find((item) => item.card.id === card.id);
+            const total = cardData?.total ?? 0;
+            const mine = cardData?.mine ?? 0;
+            const third = cardData?.third ?? 0;
+            const commit = data.cardCommitments[card.id];
+            const usedLimit = total + (commit?.future ?? 0);
+            const limit = card.limitAmount ?? 0;
+            const limitPct = pct(usedLimit, limit);
+
+            return (
+              <article key={card.id} className="panel overflow-hidden">
+                <div className="panel-pad">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h2 className="flex items-center gap-2 text-base font-bold text-slate-50">
+                        <span>{card.emoji}</span>
+                        {card.name}
+                        {limit > 0 && (
+                          <Badge tone={limitPct > 80 ? "coral" : limitPct > 60 ? "sun" : "mint"}>
+                            {limitPct.toFixed(0)}% do limite
+                          </Badge>
+                        )}
+                      </h2>
+                      <p className="mt-0.5 text-[10px] text-slate-500">
+                        Fecha dia {card.closingDay} · vence dia {card.dueDay} · limite {brl(limit)}
+                      </p>
+                    </div>
+                    <div className="flex gap-4 text-right">
+                      <div>
+                        <p className="stat-label">Total fatura</p>
+                        <p className="tnum text-lg font-extrabold text-slate-50">{brl(total)}</p>
+                      </div>
+                      <div>
+                        <p className="stat-label text-mint/80">Sua parte</p>
+                        <p className="tnum text-lg font-extrabold text-mint">{brl(mine)}</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <div className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
+                      <p className="stat-label">Terceiros</p>
+                      <p className="tnum text-[13px] font-bold text-slate-200">{brl(third)}</p>
+                    </div>
+                    <div className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
+                      <p className="stat-label">Já pago</p>
+                      <p className="tnum text-[13px] font-bold text-mint">{brl(cardData?.thirdPaid ?? 0)}</p>
+                    </div>
+                    <div className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
+                      <p className="stat-label">Comprometido futuro</p>
+                      <p className="tnum text-[13px] font-bold text-sun">{brl(commit?.future ?? 0)}</p>
+                    </div>
+                    <div className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
+                      <p className="stat-label">Próx. mês</p>
+                      <p className="tnum text-[13px] font-bold text-slate-200">{brl(commit?.nextMonth ?? 0)}</p>
+                    </div>
+                  </div>
+
+                  <div className="mt-3">
+                    <Progress value={usedLimit} total={limit || usedLimit || 1} tone={limitPct > 80 ? "coral" : "lilac"} />
+                    <div className="mt-1.5 flex items-center justify-between">
+                      <Legend color="#a78bfa">Limite usado (mês + futuro)</Legend>
+                      <span className="text-[10px] text-slate-500">{brl(Math.max(0, limit - usedLimit))} livre</span>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 grid gap-4 md:grid-cols-2">
+                    <div>
+                      <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wide text-mint/80">
+                        ⭐ Seus gastos neste cartão
+                      </p>
+                      <div className="space-y-0.5">
+                        {!cardData || cardData.myItems.length === 0 ? (
+                          <p className="rounded-lg bg-white/[0.02] px-3 py-2 text-[11px] text-slate-500">
+                            Nenhum gasto seu.
+                          </p>
+                        ) : (
+                          cardData.myItems.map((item) => (
+                            <Link
+                              key={item.id}
+                              href={`/lancamento/${item.transactionId}?voltar=${encodeURIComponent(`/cartoes?mes=${data.month}`)}`}
+                              className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 transition hover:bg-white/5"
+                            >
+                              <span className="flex min-w-0 items-center gap-2">
+                                <span className="text-[11px]">{item.transaction.category?.emoji ?? "•"}</span>
+                                <span className="truncate text-[11px] text-slate-300">
+                                  {installmentLabel(item.transaction.description, item.number, item.total)}
+                                </span>
+                              </span>
+                              <span className="tnum shrink-0 text-[11px] font-semibold text-slate-200">
+                                {brl(item.mineAmount)}
+                              </span>
+                            </Link>
+                          ))
+                        )}
+                      </div>
+                    </div>
+
+                    <div>
+                      <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wide text-sun/80">
+                        👥 Cobranças de terceiros
+                      </p>
+                      <div className="space-y-0.5">
+                        {!cardData || cardData.thirdItems.length === 0 ? (
+                          <p className="rounded-lg bg-white/[0.02] px-3 py-2 text-[11px] text-slate-500">
+                            Nenhum gasto de terceiros.
+                          </p>
+                        ) : (
+                          cardData.thirdItems.map((item) => (
+                            <div
+                              key={item.id}
+                              className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5"
+                            >
+                              <span className="flex min-w-0 items-center gap-2">
+                                <span className="text-[11px]">{item.transaction.person?.emoji ?? "👤"}</span>
+                                <span className="min-w-0">
+                                  <span className="block truncate text-[11px] text-slate-300">
+                                    {item.transaction.person?.name} ·{" "}
+                                    {installmentLabel(item.transaction.description, item.number, item.total)}
+                                  </span>
+                                  <span className="text-[9px] text-slate-500">
+                                    {item.paid ? "✅ pago" : "⏳ pendente"}
+                                  </span>
+                                </span>
+                              </span>
+                              <span className={`tnum text-[11px] font-semibold ${item.paid ? "text-slate-500" : "text-slate-200"}`}>
+                                {brl(item.thirdAmount)}
+                              </span>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {limit > 0 && usedLimit > limit && (
+                    <p className="mt-3 rounded-xl border border-coral/25 bg-coral/10 px-3 py-2 text-[10px] text-coral">
+                      🚨 Limite comprometido acima do disponível. Considere antecipar parcelas ou
+                      renegociar compras de terceiros.
+                    </p>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+
+        <section className="panel panel-pad">
+          <SectionTitle
+            emoji="🧮"
+            title="Como o limite é calculado"
+            subtitle={`Comprometido futuro = parcelas de ${monthLabel(addMonths(data.month, 1))} em diante, incluindo terceiros (eles ocupam limite até pagarem).`}
+          />
+          <p className="text-[11px] leading-relaxed text-slate-500">
+            O valor “sua parte” é o que realmente sai do seu bolso. O restante é reembolsável, mas
+            ocupa limite e exige caixa para pagar a fatura cheia antes de receber de volta.
+          </p>
+        </section>
+      </div>
+    </AppShell>
+  );
+}

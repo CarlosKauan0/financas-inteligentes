@@ -1,0 +1,386 @@
+import Link from "next/link";
+import AppShell from "@/components/AppShell";
+import { SubmitButton } from "@/components/forms";
+import PluggyPanel from "@/components/PluggyPanel";
+import { Badge, SectionTitle } from "@/components/ui";
+import { brl } from "@/lib/finance";
+import { formatDateBR, monthLabel } from "@/lib/months";
+import { getSettingsData } from "@/lib/queries";
+import {
+  createCardAction,
+  createPersonAction,
+  logoutAction,
+  setActiveMonthAction,
+  togglePersonActiveAction,
+  updateCardAction,
+  updateProfileAction,
+} from "@/lib/actions";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Configurações" };
+
+export default async function ConfigPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ ok?: string; erro?: string }>;
+}) {
+  const params = await searchParams;
+  const data = await getSettingsData();
+  const activeMonthSetting = data.settings.find((setting) => setting.key === "activeMonth");
+  const lastRollover = data.settings.find((setting) => setting.key === "lastRollover");
+  const activeMonthValue =
+    activeMonthSetting && /^\d{4}-\d{2}$/.test(activeMonthSetting.value)
+      ? activeMonthSetting.value
+      : "";
+  const pluggyConfigured = Boolean(process.env.PLUGGY_CLIENT_ID && process.env.PLUGGY_CLIENT_SECRET);
+  const aiConfigured = Boolean(process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY);
+
+  return (
+    <AppShell>
+      <div className="animate-fade-up space-y-6">
+        <header>
+          <p className="text-[11px] font-medium uppercase tracking-[0.15em] text-slate-500">
+            ⚙️ Configurações
+          </p>
+          <h1 className="mt-0.5 text-xl font-black tracking-tight text-slate-50 sm:text-2xl">
+            Ajustes do app
+          </h1>
+          <p className="mt-0.5 text-[11px] text-slate-500">
+            Perfil, pessoas, cartões, integrações e segurança em um só lugar.
+          </p>
+        </header>
+
+        {params.ok && (
+          <div className="rounded-2xl border border-mint/20 bg-mint/[0.07] px-4 py-2.5 text-[11px] text-mint">
+            ✅ Configuração salva ({params.ok}).
+          </div>
+        )}
+        {params.erro && (
+          <div className="rounded-2xl border border-coral/25 bg-coral/10 px-4 py-2.5 text-[11px] text-coral">
+            {params.erro.replaceAll("-", " ")}
+          </div>
+        )}
+
+        <section className="panel panel-pad">
+          <SectionTitle
+            emoji="👤"
+            title="Perfil e chave Pix"
+            subtitle="Usados no cálculo da renda, reserva de segurança e cobranças."
+          />
+          <form action={updateProfileAction} className="grid gap-3 sm:grid-cols-2">
+            <label>
+              <span className="label">Seu nome</span>
+              <input name="name" defaultValue={data.profile.name} className="input" />
+            </label>
+            <label>
+              <span className="label">Chave Pix</span>
+              <input name="pixKey" defaultValue={data.profile.pixKey ?? ""} placeholder="email, telefone ou aleatória" className="input" />
+            </label>
+            <label>
+              <span className="label">Renda mensal (R$)</span>
+              <input name="monthlyIncome" type="number" step="0.01" min={0} defaultValue={data.profile.monthlyIncome} className="input" />
+            </label>
+            <label>
+              <span className="label">Margem de segurança (%)</span>
+              <input name="safetyMargin" type="number" step="1" min={0} max={90} defaultValue={data.profile.safetyMargin} className="input" />
+            </label>
+            <label className="sm:col-span-2">
+              <span className="label">WhatsApp (opcional)</span>
+              <input name="whatsapp" defaultValue={data.profile.whatsapp ?? ""} placeholder="+55 11 90000-0000" className="input" />
+            </label>
+            <div className="sm:col-span-2">
+              <SubmitButton className="btn-primary w-full sm:w-auto" pendingLabel="Salvando...">
+                Salvar perfil
+              </SubmitButton>
+            </div>
+          </form>
+        </section>
+
+        <section className="panel panel-pad">
+          <SectionTitle
+            emoji="📅"
+            title="Ciclo mensal"
+            subtitle="Mês ativo, último rollover e virada automática."
+          />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3 text-[11px]">
+              <p className="text-slate-500">Mês ativo</p>
+              <p className="mt-0.5 text-sm font-bold text-slate-100">
+                {activeMonthValue ? monthLabel(activeMonthValue) : "—"}
+              </p>
+              <p className="mt-1 text-[10px] text-slate-600">
+                Último rollover:{" "}
+                {lastRollover ? formatDateBR(new Date(lastRollover.value)) : "nunca executado"}
+              </p>
+            </div>
+            <form action={setActiveMonthAction} className="flex flex-wrap items-end gap-2">
+              <label className="flex-1">
+                <span className="label">Definir mês ativo manualmente</span>
+                <input type="month" name="month" defaultValue={activeMonthValue} className="input" />
+              </label>
+              <SubmitButton className="btn-ghost" pendingLabel="...">
+                Aplicar
+              </SubmitButton>
+            </form>
+          </div>
+          <p className="mt-2 text-[10px] leading-relaxed text-slate-600">
+            Para avançar o ciclo com replicação de recorrências e arquivamento de parcelas concluídas,
+            use o botão de rollover em{" "}
+            <Link href="/despesas" className="text-mint">
+              Despesas
+            </Link>
+            .
+          </p>
+        </section>
+
+        <section className="panel panel-pad">
+          <SectionTitle
+            emoji="👥"
+            title="Pessoas e terceiros"
+            subtitle={`${data.persons.filter((person) => person.active).length} ativos de ${data.persons.length}.`}
+          />
+          <div className="space-y-1.5">
+            {data.persons.map((person) => (
+              <div key={person.id} className="flex items-center justify-between gap-2 rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
+                <span className="flex items-center gap-2">
+                  <span className="text-sm">{person.emoji}</span>
+                  <span className="text-[12px] font-semibold text-slate-200">{person.name}</span>
+                  <Badge tone={person.kind === "RECURRING" ? "sun" : "default"}>
+                    {person.kind === "RECURRING" ? "receita fixa" : "terceiro"}
+                  </Badge>
+                  {!person.active && <Badge>inativo</Badge>}
+                </span>
+                <form action={togglePersonActiveAction}>
+                  <input type="hidden" name="id" value={person.id} />
+                  <SubmitButton className="btn-ghost btn-xs" pendingLabel="...">
+                    {person.active ? "Desativar" : "Reativar"}
+                  </SubmitButton>
+                </form>
+              </div>
+            ))}
+          </div>
+
+          <details className="details-box mt-3">
+            <summary className="rounded-xl border border-dashed border-white/10 px-3 py-2 text-center text-[11px] font-semibold text-slate-400">
+              + Adicionar pessoa
+            </summary>
+            <form action={createPersonAction} className="mt-2 grid gap-2 rounded-xl border border-white/5 bg-white/[0.02] p-3 sm:grid-cols-4">
+              <label className="sm:col-span-2">
+                <span className="label">Nome</span>
+                <input name="name" required placeholder="Ex.: Michely" className="input" />
+              </label>
+              <label>
+                <span className="label">Emoji</span>
+                <input name="emoji" defaultValue="🟢" maxLength={4} className="input" />
+              </label>
+              <label>
+                <span className="label">Tipo</span>
+                <select name="kind" className="select">
+                  <option value="THIRD">Terceiro</option>
+                  <option value="RECURRING">Receita fixa</option>
+                </select>
+              </label>
+              <label className="sm:col-span-2">
+                <span className="label">WhatsApp (opcional)</span>
+                <input name="whatsapp" placeholder="+55..." className="input" />
+              </label>
+              <label>
+                <span className="label">Cor</span>
+                <input name="color" type="color" defaultValue="#34d399" className="input h-[42px] p-1" />
+              </label>
+              <div className="flex items-end">
+                <SubmitButton className="btn-primary btn-xs w-full" pendingLabel="...">
+                  Adicionar
+                </SubmitButton>
+              </div>
+            </form>
+          </details>
+        </section>
+
+        <section className="panel panel-pad">
+          <SectionTitle
+            emoji="💳"
+            title="Cartões"
+            subtitle="Limite, fechamento e vencimento. O vínculo com o Pluggy usa o ID externo."
+          />
+          <div className="space-y-2">
+            {data.cards.map((card) => (
+              <form
+                key={card.id}
+                action={updateCardAction}
+                className="grid gap-2 rounded-xl border border-white/5 bg-white/[0.02] p-3 sm:grid-cols-[1.2fr_repeat(3,0.7fr)_auto]"
+              >
+                <input type="hidden" name="id" value={card.id} />
+                <div className="flex items-center gap-2">
+                  <span>{card.emoji}</span>
+                  <div>
+                    <p className="text-[12px] font-semibold text-slate-200">{card.name}</p>
+                    <p className="text-[9px] text-slate-600">
+                      {card.issuer ?? "—"} · limite {brl(card.limitAmount)}
+                      {card.externalId ? " · Pluggy ✓" : ""}
+                    </p>
+                  </div>
+                </div>
+                <label>
+                  <span className="label">Limite</span>
+                  <input name="limitAmount" type="number" step="0.01" defaultValue={card.limitAmount} className="input py-1.5 text-xs" />
+                </label>
+                <label>
+                  <span className="label">Fecha</span>
+                  <input name="closingDay" type="number" min={1} max={31} defaultValue={card.closingDay} className="input py-1.5 text-xs" />
+                </label>
+                <label>
+                  <span className="label">Vence</span>
+                  <input name="dueDay" type="number" min={1} max={31} defaultValue={card.dueDay} className="input py-1.5 text-xs" />
+                </label>
+                <div className="flex items-end">
+                  <SubmitButton className="btn-ghost btn-xs w-full" pendingLabel="...">
+                    Salvar
+                  </SubmitButton>
+                </div>
+              </form>
+            ))}
+          </div>
+
+          <details className="details-box mt-3">
+            <summary className="rounded-xl border border-dashed border-white/10 px-3 py-2 text-center text-[11px] font-semibold text-slate-400">
+              + Adicionar cartão
+            </summary>
+            <form action={createCardAction} className="mt-2 grid gap-2 rounded-xl border border-white/5 bg-white/[0.02] p-3 sm:grid-cols-3">
+              <label>
+                <span className="label">Nome</span>
+                <input name="name" required placeholder="Ex.: Inter" className="input" />
+              </label>
+              <label>
+                <span className="label">Emissor</span>
+                <input name="issuer" placeholder="Banco" className="input" />
+              </label>
+              <label>
+                <span className="label">Limite (R$)</span>
+                <input name="limitAmount" type="number" step="0.01" defaultValue={0} className="input" />
+              </label>
+              <label>
+                <span className="label">Fecha dia</span>
+                <input name="closingDay" type="number" min={1} max={31} defaultValue={25} className="input" />
+              </label>
+              <label>
+                <span className="label">Vence dia</span>
+                <input name="dueDay" type="number" min={1} max={31} defaultValue={5} className="input" />
+              </label>
+              <label>
+                <span className="label">Emoji</span>
+                <input name="emoji" defaultValue="🔴" maxLength={4} className="input" />
+              </label>
+              <div className="sm:col-span-3">
+                <SubmitButton className="btn-primary w-full sm:w-auto" pendingLabel="...">
+                  Adicionar cartão
+                </SubmitButton>
+              </div>
+            </form>
+          </details>
+        </section>
+
+        <section className="panel panel-pad">
+          <SectionTitle
+            emoji="🏷️"
+            title="Categorias"
+            subtitle={`${data.categories.length} categorias disponíveis para auto-tag.`}
+          />
+          <div className="flex flex-wrap gap-1.5">
+            {data.categories.map((category) => (
+              <span key={category.id} className="chip">
+                {category.emoji} {category.name}
+              </span>
+            ))}
+          </div>
+        </section>
+
+        <section className="panel panel-pad">
+          <SectionTitle
+            emoji="🏦"
+            title="Open Finance (Pluggy)"
+            subtitle="Conexão automática com Nubank, PicPay, Renner e outros via Pluggy."
+          />
+          <PluggyPanel configured={pluggyConfigured} />
+        </section>
+
+        <section className="panel panel-pad">
+          <SectionTitle
+            emoji="🤖"
+            title="Inteligência artificial"
+            subtitle="Categorização, leitura de comprovantes e consultoria preditiva."
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={`chip ${aiConfigured ? "border-mint/20 bg-mint/10 text-mint" : "border-sun/20 bg-sun/10 text-sun"}`}>
+              {aiConfigured ? "Chave de IA configurada" : "Sem chave de IA"}
+            </span>
+            <span className="text-[10px] text-slate-500">
+              {aiConfigured
+                ? `${process.env.GEMINI_API_KEY ? "Gemini" : "OpenAI"} disponível como fallback inteligente.`
+                : "O app funciona 100% sem IA: heurísticas locais assumem o consultor."}
+            </span>
+          </div>
+          <p className="mt-2 text-[10px] leading-relaxed text-slate-600">
+            Configure <code className="text-slate-400">GEMINI_API_KEY</code> (gratuito no Google AI
+            Studio) ou <code className="text-slate-400">OPENAI_API_KEY</code> no{" "}
+            <code className="text-slate-400">.env</code>. Nenhuma chave é exposta ao navegador.
+          </p>
+        </section>
+
+        <section className="panel panel-pad">
+          <SectionTitle
+            emoji="🔐"
+            title="Segurança e dados"
+            subtitle="Sessão por cookie assinado, exportação CSV e contagem de registros."
+          />
+          <div className="grid gap-2 text-[11px] sm:grid-cols-3">
+            <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
+              <p className="text-slate-500">Transações</p>
+              <p className="text-lg font-bold text-slate-100">{data.counts.transactions}</p>
+            </div>
+            <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
+              <p className="text-slate-500">Parcelas materializadas</p>
+              <p className="text-lg font-bold text-slate-100">{data.counts.installments}</p>
+            </div>
+            <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
+              <p className="text-slate-500">Ciclos registrados</p>
+              <p className="text-lg font-bold text-slate-100">{data.cycles.length}</p>
+            </div>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <a href={`/api/export`} className="btn-ghost btn-xs" download>
+              ⬇️ Exportar CSV do mês ativo
+            </a>
+            <form action={logoutAction}>
+              <SubmitButton className="btn-danger btn-xs" pendingLabel="Saindo...">
+                Sair da conta
+              </SubmitButton>
+            </form>
+          </div>
+          {data.lastLog && (
+            <p className="mt-2 text-[9px] text-slate-600">
+              Última ação: {data.lastLog.action} · {formatDateBR(data.lastLog.createdAt)}
+            </p>
+          )}
+        </section>
+
+        <section className="panel panel-pad">
+          <SectionTitle
+            emoji="📱"
+            title="Instale no celular (APK + PWA)"
+            subtitle="Site e app compartilham o mesmo banco em tempo real."
+          />
+          <ul className="space-y-1 text-[11px] leading-relaxed text-slate-400">
+            <li>• <strong className="text-slate-200">PWA:</strong> abra o site no Chrome e use “Adicionar à tela inicial”.</li>
+            <li>• <strong className="text-slate-200">APK:</strong> o projeto inclui Capacitor e workflow de build em <code>scripts/</code> e <code>.github/workflows/android.yml</code>.</li>
+            <li>• <strong className="text-slate-200">Hospedagem grátis:</strong> Vercel Hobby + Supabase free tier (ou Neon). Veja o README.</li>
+          </ul>
+        </section>
+
+        <p className="pb-4 text-center text-[10px] text-slate-600">
+          Finanças Inteligentes · dados privados por padrão · feito para uso pessoal
+        </p>
+      </div>
+    </AppShell>
+  );
+}
