@@ -17,8 +17,10 @@ export default async function DespesasPage({
   searchParams: Promise<{ mes?: string; ok?: string; erro?: string }>;
 }) {
   const params = await searchParams;
-  const data = await getDashboardData(params.mes);
-  const categories = await getCategories();
+  const [data, categories] = await Promise.all([
+    getDashboardData(params.mes),
+    getCategories(),
+  ]);
   const { summary } = data;
   const redirectTo = `/despesas?mes=${data.month}`;
   const nextMonth = addMonths(data.month, 1);

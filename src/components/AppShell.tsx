@@ -56,6 +56,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <Link
               key={item.href}
               href={item.href}
+              prefetch={true}
               className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
                 isActive(pathname, item.href)
                   ? "bg-mint/10 text-mint"
@@ -73,6 +74,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <Link
               key={item.href}
               href={item.href}
+              prefetch={true}
               className={`flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium transition ${
                 isActive(pathname, item.href)
                   ? "bg-white/5 text-slate-100"
@@ -96,10 +98,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <header className="sticky top-0 z-30 flex items-center justify-between border-b border-white/5 bg-ink-950/80 px-4 py-3 backdrop-blur-xl lg:hidden">
           <Logo />
           <div className="flex items-center gap-2">
-            <Link href="/cartoes" className="btn btn-ghost btn-xs" aria-label="Cartões">
+            <Link href="/cartoes" prefetch={true} className="btn btn-ghost btn-xs" aria-label="Cartões">
               💳
             </Link>
-            <Link href="/config" className="btn btn-ghost btn-xs" aria-label="Ajustes">
+            <Link href="/config" prefetch={true} className="btn btn-ghost btn-xs" aria-label="Ajustes">
               ⚙️
             </Link>
           </div>
@@ -118,6 +120,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={true}
                 className={`relative flex flex-1 flex-col items-center gap-0.5 px-1 py-2.5 text-[10px] font-semibold transition ${
                   active ? "text-mint" : "text-slate-500"
                 }`}

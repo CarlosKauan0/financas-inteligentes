@@ -5,7 +5,7 @@ import { SubmitButton } from "@/components/forms";
 import { Badge, SectionTitle } from "@/components/ui";
 import { brl } from "@/lib/finance";
 import { monthLabel } from "@/lib/months";
-import { getCategories, getDashboardData, getTransactionById } from "@/lib/queries";
+import { getCards, getCategories, getPersons, getTransactionById } from "@/lib/queries";
 import { deleteTransactionAction, updateTransactionAction } from "@/lib/actions";
 
 export const dynamic = "force-dynamic";
@@ -20,10 +20,11 @@ export default async function TransactionPage({
 }) {
   const { id } = await params;
   const query = await searchParams;
-  const [transaction, categories, dashboard] = await Promise.all([
+  const [transaction, categories, cards, persons] = await Promise.all([
     getTransactionById(id),
     getCategories(),
-    getDashboardData(),
+    getCards(),
+    getPersons(),
   ]);
 
   if (!transaction) notFound();
@@ -109,7 +110,7 @@ export default async function TransactionPage({
             <span className="label">Cartão</span>
             <select name="cardId" defaultValue={transaction.cardId ?? "none"} className="select">
               <option value="none">Fora do cartão</option>
-              {dashboard.cards.map((card) => (
+              {cards.map((card) => (
                 <option key={card.id} value={card.id}>
                   {card.name}
                 </option>
@@ -120,7 +121,7 @@ export default async function TransactionPage({
             <span className="label">Pessoa / terceiro</span>
             <select name="personId" defaultValue={transaction.personId ?? "none"} className="select">
               <option value="none">Minha</option>
-              {dashboard.persons.map((person) => (
+              {persons.map((person) => (
                 <option key={person.id} value={person.id}>
                   {person.name}
                 </option>

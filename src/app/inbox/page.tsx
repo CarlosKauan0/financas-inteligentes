@@ -23,8 +23,10 @@ export default async function InboxPage({
   searchParams: Promise<{ mes?: string; ok?: string; erro?: string }>;
 }) {
   const params = await searchParams;
-  const { transactions, persons } = await getInboxData();
-  const activeMonth = await getActiveMonth();
+  const [{ transactions, persons }, activeMonth] = await Promise.all([
+    getInboxData(),
+    getActiveMonth(),
+  ]);
   const month = params.mes ?? activeMonth;
   const redirectTo = `/inbox`;
 
