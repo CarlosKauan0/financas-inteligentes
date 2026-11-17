@@ -19,7 +19,8 @@ function addMonths(key: string, delta: number): string {
   return `${Math.floor(idx / 12)}-${pad((idx % 12) + 1)}`;
 }
 
-const CURRENT = monthKey(new Date());
+// Fatura de referência: compras de novembro vencem na fatura de dezembro
+const CURRENT = process.env.SEED_MONTH || addMonths(monthKey(new Date()), 1);
 
 async function main() {
   console.log("🧹 Limpando dados antigos...");
