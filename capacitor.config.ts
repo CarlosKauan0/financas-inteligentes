@@ -1,6 +1,12 @@
 import type { CapacitorConfig } from "@capacitor/cli";
+import { config as loadDotenv } from "dotenv";
 
-const serverUrl = process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "http://10.0.2.2:3000";
+loadDotenv();
+
+const serverUrl =
+  process.env.APP_URL ||
+  process.env.NEXT_PUBLIC_APP_URL ||
+  "https://financas-inteligentes-ten.vercel.app";
 
 /**
  * Shell Android apontando para o site publicado (mesmo banco do PWA).
