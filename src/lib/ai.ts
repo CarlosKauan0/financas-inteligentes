@@ -9,15 +9,19 @@ export function aiConfigured(): boolean {
 async function callGemini(prompt: string): Promise<string | null> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) return null;
-  const model = process.env.GEMINI_MODEL || "gemini-2.0-flash";
+  const rawModel = process.env.GEMINI_MODEL || "gemini-2.0-flash";
+  const model = /^[a-zA-Z0-9._-]+$/.test(rawModel) ? rawModel : "gemini-2.0-flash";
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 25_000);
   try {
     const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": key,
+        },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: { temperature: 0.4, maxOutputTokens: 900 },
@@ -41,7 +45,8 @@ async function callGemini(prompt: string): Promise<string | null> {
 async function callOpenAI(prompt: string): Promise<string | null> {
   const key = process.env.OPENAI_API_KEY;
   if (!key) return null;
-  const model = process.env.OPENAI_MODEL || "gpt-4o-mini";
+  const rawModel = process.env.OPENAI_MODEL || "gpt-4o-mini";
+  const model = /^[a-zA-Z0-9._-]+$/.test(rawModel) ? rawModel : "gpt-4o-mini";
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 25_000);
   try {

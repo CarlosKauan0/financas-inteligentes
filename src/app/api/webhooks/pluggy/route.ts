@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { importPluggyTransactionById, pluggyConfigured, syncPluggyItem } from "@/lib/pluggy";
+import { safeEqual } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -14,7 +15,7 @@ export async function POST(request: Request) {
   if (!secret) {
     return Response.json({ error: "Webhook não configurado." }, { status: 503 });
   }
-  if (request.headers.get("x-webhook-secret") !== secret) {
+  if (!safeEqual(request.headers.get("x-webhook-secret") || "", secret)) {
     return Response.json({ error: "Assinatura inválida." }, { status: 401 });
   }
   if (!pluggyConfigured()) {

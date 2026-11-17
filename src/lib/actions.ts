@@ -323,7 +323,11 @@ export async function deleteTransactionAction(formData: FormData) {
   const id = text(formData.get("id"));
   const back = safePath(formData.get("redirectTo"), "/despesas");
   if (!id) redirect(back);
-  await prisma.transaction.delete({ where: { id } }).catch(() => null);
+  try {
+    await prisma.transaction.delete({ where: { id } });
+  } catch {
+    redirect(withParam(back, "erro", "falha-ao-excluir"));
+  }
   revalidatePath("/", "layout");
   redirect(withParam(back, "ok", "excluido"));
 }

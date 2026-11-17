@@ -7,11 +7,16 @@ export const SESSION_COOKIE = "fin_session";
 const SESSION_TTL_DAYS = 30;
 
 export function getSessionSecret(): string {
-  return (
-    process.env.AUTH_SECRET ||
-    process.env.APP_PASSWORD ||
-    "dev-only-secret-change-me-please-32chars"
-  );
+  const secret = process.env.AUTH_SECRET;
+  if (!secret || secret.length < 32) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error(
+        "AUTH_SECRET não configurada ou muito curta (mínimo 32 caracteres exigidos em produção).",
+      );
+    }
+    return secret || "dev-only-secret-change-me-please-32chars";
+  }
+  return secret;
 }
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -38,7 +43,7 @@ export async function createSessionToken(ttlDays = SESSION_TTL_DAYS): Promise<st
   return `${payload}.${await hmac(payload, getSessionSecret())}`;
 }
 
-function safeEqual(a: string, b: string): boolean {
+export function safeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let result = 0;
   for (let i = 0; i < a.length; i += 1) result |= a.charCodeAt(i) ^ b.charCodeAt(i);
@@ -77,6 +82,13 @@ export function checkLoginThrottle(ip: string): boolean {
 }
 
 export function isPasswordValid(input: string): boolean {
-  const expected = process.env.APP_PASSWORD || "financas2026";
+  const expected = process.env.APP_PASSWORD;
+  if (!expected) {
+    if (process.env.NODE_ENV === "production") {
+      console.error("ERRO CRÍTICO: APP_PASSWORD não está configurada no ambiente de produção.");
+      return false;
+    }
+    return safeEqual(input, "financas2026");
+  }
   return safeEqual(input, expected);
 }

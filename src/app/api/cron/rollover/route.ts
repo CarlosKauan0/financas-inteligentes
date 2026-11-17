@@ -1,15 +1,15 @@
 import { runRollover } from "@/lib/rollover";
+import { safeEqual } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 function authorized(request: Request): boolean {
-  const secret = process.env.CRON_SECRET || process.env.PLUGGY_WEBHOOK_SECRET;
+  const secret = process.env.CRON_SECRET;
   if (!secret) return false;
-  return (
-    request.headers.get("authorization") === `Bearer ${secret}` ||
-    request.headers.get("x-cron-secret") === secret
-  );
+  const authHeader = request.headers.get("authorization") || "";
+  const cronHeader = request.headers.get("x-cron-secret") || "";
+  return safeEqual(authHeader, `Bearer ${secret}`) || safeEqual(cronHeader, secret);
 }
 
 /**
