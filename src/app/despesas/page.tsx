@@ -186,93 +186,102 @@ export default async function DespesasPage({
               </span>
               <span className="chevron text-[10px] text-slate-500 transition">▼</span>
             </summary>
-            <form action={createTransactionAction} className="grid gap-3 border-t border-white/5 px-4 py-4 sm:grid-cols-2 sm:px-5">
+            <form action={createTransactionAction} className="space-y-3 border-t border-white/5 px-4 py-4 sm:px-5">
               <input type="hidden" name="redirectTo" value={redirectTo} />
               <input type="hidden" name="month" value={data.month} />
-              <label className="sm:col-span-2">
+              {/* Defaults ocultos para campos avançados */}
+              <input type="hidden" name="ownership" value="MINE" />
+              <input type="hidden" name="splitMinePercent" value="100" />
+
+              {/* Linha 1: Descrição */}
+              <label>
                 <span className="label">Descrição</span>
-                <input name="description" required placeholder="Ex.: Fralda, Pix no crédito, Calzone..." className="input" />
+                <input name="description" required placeholder="Ex.: Fralda, Pix no crédito, Academia..." className="input" />
               </label>
-              <label>
-                <span className="label">Valor total (R$)</span>
-                <input name="amount" required inputMode="decimal" placeholder="120,77" className="input" />
-              </label>
-              <label>
-                <span className="label">Tipo</span>
-                <select name="kind" className="select">
-                  <option value="EXPENSE">Compra / despesa</option>
-                  <option value="PIX_CREDIT">Pix no crédito</option>
-                  <option value="INCOME">Receita</option>
-                </select>
-              </label>
-              <label>
-                <span className="label">Cartão</span>
-                <select name="cardId" className="select" defaultValue={data.cards[0]?.id ?? "none"}>
-                  <option value="none">Fora do cartão (avulso)</option>
-                  {data.cards.map((card) => (
-                    <option key={card.id} value={card.id}>
-                      {card.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                <span className="label">Parcelas</span>
-                <input name="installments" type="number" min={1} max={48} defaultValue={1} className="input" />
-              </label>
-              <label>
-                <span className="label">De quem é?</span>
-                <select name="personId" className="select" defaultValue="none">
-                  <option value="none">Minha</option>
-                  {data.persons.map((person) => (
-                    <option key={person.id} value={person.id}>
-                      {person.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                <span className="label">Titularidade</span>
-                <select name="ownership" className="select" defaultValue="MINE">
-                  <option value="MINE">Minha parte (100%)</option>
-                  <option value="THIRD">Terceiro (100%)</option>
-                  <option value="SPLIT">Dividir (split)</option>
-                </select>
-              </label>
-              <label>
-                <span className="label">Minha parte no split (%)</span>
-                <input name="splitMinePercent" type="number" min={0} max={100} defaultValue={50} className="input" />
-              </label>
-              <label>
-                <span className="label">Categoria</span>
-                <select name="categoryId" className="select" defaultValue="none">
-                  <option value="none">Sem categoria</option>
-                  {categories.map((category) => (
-                    <option key={category.id} value={category.id}>
-                      {category.emoji} {category.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="sm:col-span-2">
-                <span className="label">Observações (opcional)</span>
-                <input name="notes" placeholder="Ex.: taxas embutidas, combinado com a pessoa..." className="input" />
-              </label>
-              <div className="sm:col-span-2">
-                <label className="flex items-center gap-2 text-[11px] text-slate-400">
-                  <input type="checkbox" name="recurring" className="h-4 w-4 accent-mint" />
-                  Receita/despesa recorrente (replica automaticamente na virada do mês)
+
+              {/* Linha 2: Valor + Parcelas */}
+              <div className="grid grid-cols-2 gap-3">
+                <label>
+                  <span className="label">Valor (R$)</span>
+                  <input name="amount" required inputMode="decimal" placeholder="120,77" className="input" />
                 </label>
-                <label className="mt-2 flex items-center gap-2 text-[11px] text-slate-400">
-                  <input type="checkbox" name="deferredToNext" className="h-4 w-4 accent-sun" />
-                  Somente no próximo mês (não pesa no mês atual)
+                <label>
+                  <span className="label">Parcelas</span>
+                  <input name="installments" type="number" min={1} max={48} defaultValue={1} className="input" />
                 </label>
               </div>
-              <div className="sm:col-span-2">
-                <SubmitButton className="btn-primary w-full" pendingLabel="Salvando lançamento...">
-                  Salvar lançamento
-                </SubmitButton>
+
+              {/* Linha 3: Cartão + Tipo */}
+              <div className="grid grid-cols-2 gap-3">
+                <label>
+                  <span className="label">Cartão</span>
+                  <select name="cardId" className="select" defaultValue="none">
+                    <option value="none">Avulso (sem cartão)</option>
+                    {data.cards.map((card) => (
+                      <option key={card.id} value={card.id}>
+                        {card.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span className="label">Tipo</span>
+                  <select name="kind" className="select">
+                    <option value="EXPENSE">💸 Despesa</option>
+                    <option value="PIX_CREDIT">💙 Pix crédito</option>
+                    <option value="INCOME">💰 Receita</option>
+                  </select>
+                </label>
               </div>
+
+              {/* Opções avançadas recolhidas */}
+              <details className="group">
+                <summary className="cursor-pointer select-none text-[11px] text-slate-500 hover:text-slate-300 transition list-none flex items-center gap-1">
+                  <span className="group-open:hidden">▶</span>
+                  <span className="hidden group-open:inline">▼</span>
+                  Mais opções (pessoa, categoria, split, observações)
+                </summary>
+                <div className="mt-3 grid grid-cols-2 gap-3">
+                  <label>
+                    <span className="label">Pessoa que deve</span>
+                    <select name="personId" className="select" defaultValue="none">
+                      <option value="none">Minha despesa</option>
+                      {data.persons.map((person) => (
+                        <option key={person.id} value={person.id}>
+                          {person.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span className="label">Categoria</span>
+                    <select name="categoryId" className="select" defaultValue="none">
+                      <option value="none">Sem categoria</option>
+                      {categories.map((category) => (
+                        <option key={category.id} value={category.id}>
+                          {category.emoji} {category.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="col-span-2">
+                    <span className="label">Observações</span>
+                    <input name="notes" placeholder="Ex.: combinado com a pessoa, parcela extra..." className="input" />
+                  </label>
+                  <label className="flex items-center gap-2 text-[11px] text-slate-400">
+                    <input type="checkbox" name="recurring" className="h-4 w-4 accent-mint" />
+                    Recorrente (replica todo mês)
+                  </label>
+                  <label className="flex items-center gap-2 text-[11px] text-slate-400">
+                    <input type="checkbox" name="deferredToNext" className="h-4 w-4 accent-sun" />
+                    Só no próximo mês
+                  </label>
+                </div>
+              </details>
+
+              <SubmitButton className="btn-primary w-full" pendingLabel="Salvando...">
+                Salvar lançamento
+              </SubmitButton>
             </form>
           </details>
         </section>

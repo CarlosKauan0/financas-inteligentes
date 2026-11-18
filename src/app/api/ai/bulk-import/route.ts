@@ -127,3 +127,4 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json<BulkImportResponse>({ ok: false, error: "Erro interno ao importar." }, { status: 500 });
   }
 }
+
