@@ -3,6 +3,7 @@ import AppShell from "@/components/AppShell";
 import { MonthNav } from "@/components/MonthNav";
 import { CopyButton, SubmitButton, WhatsAppButton } from "@/components/forms";
 import { Badge, EmptyState, Progress, SectionTitle, Stat } from "@/components/ui";
+import { AiTextImport } from "@/components/AiTextImport";
 import {
   brl,
   buildChargeMessage,
@@ -181,6 +182,12 @@ export default async function ReceberPage({
           <Stat label="Pendente" value={brl(summary.aReceberPendente)} emoji="⏳" tone="sun" hint={`${totalPeople} pessoa(s) com saldo`} />
           <Stat label="Receitas fixas" value={brl(summary.incomeThird)} emoji="💵" hint="Pensão e recorrências de terceiros" />
         </section>
+
+        <AiTextImport
+          month={data.month}
+          cards={[]}
+          persons={summary.people.map((p) => ({ id: p.person.id, name: p.person.name }))}
+        />
 
         {summary.people.length === 0 ? (
           <EmptyState

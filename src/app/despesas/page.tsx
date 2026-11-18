@@ -3,6 +3,7 @@ import AppShell from "@/components/AppShell";
 import { MonthNav } from "@/components/MonthNav";
 import { SubmitButton } from "@/components/forms";
 import { Badge, EmptyState, Progress, SectionTitle, Stat } from "@/components/ui";
+import { AiTextImport } from "@/components/AiTextImport";
 import { brl, installmentLabel } from "@/lib/finance";
 import { addMonths, monthLabel } from "@/lib/months";
 import { getCategories, getDashboardData } from "@/lib/queries";
@@ -170,11 +171,18 @@ export default async function DespesasPage({
           </div>
         </section>
 
+        {/* ── Importação com IA ── */}
+        <AiTextImport
+          month={data.month}
+          cards={data.cards.map((c) => ({ id: c.id, name: c.name }))}
+          persons={data.persons.map((p) => ({ id: p.id, name: p.name }))}
+        />
+
         <section className="panel overflow-hidden">
           <details className="details-box" open={params.ok === "criado" ? false : false}>
             <summary className="flex items-center justify-between px-4 py-3.5 sm:px-5">
               <span className="flex items-center gap-2 text-sm font-bold text-slate-100">
-                ➕ Novo lançamento
+                ➕ Novo lançamento manual
               </span>
               <span className="chevron text-[10px] text-slate-500 transition">▼</span>
             </summary>
