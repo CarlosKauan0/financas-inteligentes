@@ -9,7 +9,9 @@ import { getSettingsData } from "@/lib/queries";
 import {
   createCardAction,
   createPersonAction,
+  deleteCardAction,
   logoutAction,
+  seedCategoriesAction,
   setActiveMonthAction,
   togglePersonActiveAction,
   updateCardAction,
@@ -51,13 +53,25 @@ export default async function ConfigPage({
         </header>
 
         {params.ok && (
-          <div className="rounded-2xl border border-mint/20 bg-mint/[0.07] px-4 py-2.5 text-[11px] text-mint">
-            ✅ Configuração salva ({params.ok}).
+          <div className="rounded-2xl border border-mint/20 bg-mint/[0.07] px-4 py-2.5 text-[11px] text-mint flex items-center gap-2">
+            <span>✅</span>
+            <span>
+              {params.ok === "cartao-salvo"
+                ? "Cartão atualizado com sucesso!"
+                : params.ok === "cartao-criado"
+                ? "Cartão criado com sucesso!"
+                : params.ok === "cartao-excluido"
+                ? "Cartão removido com sucesso!"
+                : params.ok === "categorias-criadas"
+                ? "12 Categorias padrão criadas com sucesso!"
+                : `Ajuste salvo com sucesso (${params.ok}).`}
+            </span>
           </div>
         )}
         {params.erro && (
-          <div className="rounded-2xl border border-coral/25 bg-coral/10 px-4 py-2.5 text-[11px] text-coral">
-            {params.erro.replaceAll("-", " ")}
+          <div className="rounded-2xl border border-coral/25 bg-coral/10 px-4 py-2.5 text-[11px] text-coral flex items-center gap-2">
+            <span>⚠️</span>
+            <span>{params.erro.replaceAll("-", " ")}</span>
           </div>
         )}
 
@@ -201,63 +215,128 @@ export default async function ConfigPage({
           <SectionTitle
             emoji="💳"
             title="Cartões"
-            subtitle="Limite, fechamento e vencimento. O vínculo com o Pluggy usa o ID externo."
+            subtitle={`${data.cards.length} cartão(ões) cadastrado(s). Configure limite, dia de fechamento e vencimento.`}
           />
+
           <div className="space-y-2">
+            {data.cards.length === 0 && (
+              <p className="rounded-xl bg-white/[0.02] px-3 py-4 text-center text-[11px] text-slate-500">
+                Nenhum cartão cadastrado ainda. Use o formulário abaixo ou sincronize com o Pluggy.
+              </p>
+            )}
+
             {data.cards.map((card) => (
-              <form
+              <div
                 key={card.id}
-                action={updateCardAction}
-                className="grid gap-2 rounded-xl border border-white/5 bg-white/[0.02] p-3 sm:grid-cols-[1.2fr_repeat(3,0.7fr)_auto]"
+                className="rounded-xl border border-white/5 bg-white/[0.02] p-3 transition hover:border-white/10"
               >
-                <input type="hidden" name="id" value={card.id} />
-                <div className="flex items-center gap-2">
-                  <span>{card.emoji}</span>
-                  <div>
-                    <p className="text-[12px] font-semibold text-slate-200">{card.name}</p>
-                    <p className="text-[9px] text-slate-600">
-                      {card.issuer ?? "—"} · limite {brl(card.limitAmount)}
-                      {card.externalId ? " · Pluggy ✓" : ""}
-                    </p>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/5 text-lg">
+                      {card.emoji}
+                    </span>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[13px] font-bold text-slate-100">{card.name}</span>
+                        <span className="rounded-full bg-mint/15 px-2 py-0.5 text-[9px] font-bold text-mint">
+                          Ativo ✅
+                        </span>
+                        {card.externalId && <Badge tone="lilac">Pluggy</Badge>}
+                      </div>
+                      <p className="text-[10px] text-slate-400">
+                        Limite <strong className="text-slate-200">{brl(card.limitAmount)}</strong> · Fecha dia{" "}
+                        <strong className="text-slate-200">{card.closingDay}</strong> · Vence dia{" "}
+                        <strong className="text-slate-200">{card.dueDay}</strong>
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <details className="group">
+                      <summary className="btn-ghost btn-xs cursor-pointer list-none select-none">
+                        ✏️ Editar
+                      </summary>
+                      <form
+                        action={updateCardAction}
+                        className="mt-3 grid gap-2 rounded-xl border border-white/10 bg-ink-950/80 p-3 sm:grid-cols-4"
+                      >
+                        <input type="hidden" name="id" value={card.id} />
+                        <label>
+                          <span className="label">Nome</span>
+                          <input name="name" defaultValue={card.name} className="input py-1 text-xs" />
+                        </label>
+                        <label>
+                          <span className="label">Limite (R$)</span>
+                          <input
+                            name="limitAmount"
+                            type="number"
+                            step="0.01"
+                            defaultValue={card.limitAmount}
+                            className="input py-1 text-xs"
+                          />
+                        </label>
+                        <label>
+                          <span className="label">Fecha dia</span>
+                          <input
+                            name="closingDay"
+                            type="number"
+                            min={1}
+                            max={31}
+                            defaultValue={card.closingDay}
+                            className="input py-1 text-xs"
+                          />
+                        </label>
+                        <label>
+                          <span className="label">Vence dia</span>
+                          <input
+                            name="dueDay"
+                            type="number"
+                            min={1}
+                            max={31}
+                            defaultValue={card.dueDay}
+                            className="input py-1 text-xs"
+                          />
+                        </label>
+                        <div className="sm:col-span-4 flex justify-end">
+                          <SubmitButton className="btn-primary btn-xs" pendingLabel="Salvando...">
+                            💾 Salvar alterações
+                          </SubmitButton>
+                        </div>
+                      </form>
+                    </details>
+
+                    <form action={deleteCardAction}>
+                      <input type="hidden" name="id" value={card.id} />
+                      <SubmitButton
+                        className="btn-ghost btn-xs text-coral hover:bg-coral/10 hover:text-coral"
+                        pendingLabel="..."
+                        confirm={`Excluir o cartão "${card.name}"? As compras vinculadas ficarão como avulsas.`}
+                      >
+                        🗑️
+                      </SubmitButton>
+                    </form>
                   </div>
                 </div>
-                <label>
-                  <span className="label">Limite</span>
-                  <input name="limitAmount" type="number" step="0.01" defaultValue={card.limitAmount} className="input py-1.5 text-xs" />
-                </label>
-                <label>
-                  <span className="label">Fecha</span>
-                  <input name="closingDay" type="number" min={1} max={31} defaultValue={card.closingDay} className="input py-1.5 text-xs" />
-                </label>
-                <label>
-                  <span className="label">Vence</span>
-                  <input name="dueDay" type="number" min={1} max={31} defaultValue={card.dueDay} className="input py-1.5 text-xs" />
-                </label>
-                <div className="flex items-end">
-                  <SubmitButton className="btn-ghost btn-xs w-full" pendingLabel="...">
-                    Salvar
-                  </SubmitButton>
-                </div>
-              </form>
+              </div>
             ))}
           </div>
 
           <details className="details-box mt-3">
             <summary className="rounded-xl border border-dashed border-white/10 px-3 py-2 text-center text-[11px] font-semibold text-slate-400">
-              + Adicionar cartão
+              + Adicionar novo cartão
             </summary>
             <form action={createCardAction} className="mt-2 grid gap-2 rounded-xl border border-white/5 bg-white/[0.02] p-3 sm:grid-cols-3">
               <label>
                 <span className="label">Nome</span>
-                <input name="name" required placeholder="Ex.: Inter" className="input" />
+                <input name="name" required placeholder="Ex.: Nubank, PicPay, Inter" className="input" />
               </label>
               <label>
-                <span className="label">Emissor</span>
-                <input name="issuer" placeholder="Banco" className="input" />
+                <span className="label">Emissor / Banco</span>
+                <input name="issuer" placeholder="Ex.: Nu Pagamentos" className="input" />
               </label>
               <label>
                 <span className="label">Limite (R$)</span>
-                <input name="limitAmount" type="number" step="0.01" defaultValue={0} className="input" />
+                <input name="limitAmount" type="number" step="0.01" defaultValue={1000} className="input" />
               </label>
               <label>
                 <span className="label">Fecha dia</span>
@@ -269,11 +348,11 @@ export default async function ConfigPage({
               </label>
               <label>
                 <span className="label">Emoji</span>
-                <input name="emoji" defaultValue="🔴" maxLength={4} className="input" />
+                <input name="emoji" defaultValue="🟣" maxLength={4} className="input" />
               </label>
               <div className="sm:col-span-3">
-                <SubmitButton className="btn-primary w-full sm:w-auto" pendingLabel="...">
-                  Adicionar cartão
+                <SubmitButton className="btn-primary w-full sm:w-auto" pendingLabel="Adicionando...">
+                  Salvar novo cartão
                 </SubmitButton>
               </div>
             </form>
@@ -281,17 +360,30 @@ export default async function ConfigPage({
         </section>
 
         <section className="panel panel-pad">
-          <SectionTitle
-            emoji="🏷️"
-            title="Categorias"
-            subtitle={`${data.categories.length} categorias disponíveis para auto-tag.`}
-          />
-          <div className="flex flex-wrap gap-1.5">
-            {data.categories.map((category) => (
-              <span key={category.id} className="chip">
-                {category.emoji} {category.name}
-              </span>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <SectionTitle
+              emoji="🏷️"
+              title="Categorias"
+              subtitle={`${data.categories.length} categoria(s) cadastrada(s) para organização automática.`}
+            />
+            <form action={seedCategoriesAction}>
+              <SubmitButton className="btn-primary btn-xs" pendingLabel="Criando...">
+                ✨ {data.categories.length === 0 ? "Criar 12 categorias padrão" : "Restaurar 12 categorias"}
+              </SubmitButton>
+            </form>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {data.categories.length === 0 ? (
+              <p className="rounded-xl bg-white/[0.02] px-3 py-3 text-[11px] text-slate-500">
+                Nenhuma categoria criada ainda. Clique no botão acima para criar Alimentação, Pet, Saúde, etc.
+              </p>
+            ) : (
+              data.categories.map((category) => (
+                <span key={category.id} className="chip">
+                  {category.emoji} {category.name}
+                </span>
+              ))
+            )}
           </div>
         </section>
 

@@ -406,22 +406,35 @@ export async function togglePersonActiveAction(formData: FormData) {
   redirect("/config?ok=pessoa");
 }
 
+function revalidateApp() {
+  try {
+    revalidatePath("/");
+    revalidatePath("/despesas");
+    revalidatePath("/receber");
+    revalidatePath("/cartoes");
+    revalidatePath("/config");
+    revalidatePath("/inbox");
+  } catch {
+    // ignore
+  }
+}
+
 export async function createCardAction(formData: FormData) {
   const name = text(formData.get("name"));
   if (!name) redirect("/config?erro=nome-obrigatorio");
   await prisma.card.create({
     data: {
       name,
-      issuer: text(formData.get("issuer")) || null,
-      emoji: text(formData.get("emoji")) || "🔴",
-      color: text(formData.get("color")) || "#fb7185",
+      issuer: text(formData.get("issuer")) || name,
+      emoji: text(formData.get("emoji")) || "🟣",
+      color: text(formData.get("color")) || "#8b5cf6",
       limitAmount: Math.max(0, numberFrom(formData.get("limitAmount"), 0)),
       closingDay: clamp(Math.round(numberFrom(formData.get("closingDay"), 25)), 1, 31),
       dueDay: clamp(Math.round(numberFrom(formData.get("dueDay"), 5)), 1, 31),
     },
   });
-  revalidatePath("/", "layout");
-  redirect("/config?ok=cartao");
+  revalidateApp();
+  redirect("/config?ok=cartao-criado");
 }
 
 export async function updateCardAction(formData: FormData) {
@@ -430,13 +443,54 @@ export async function updateCardAction(formData: FormData) {
   await prisma.card.update({
     where: { id },
     data: {
+      name: text(formData.get("name")) || undefined,
       limitAmount: Math.max(0, numberFrom(formData.get("limitAmount"), 0)),
       closingDay: clamp(Math.round(numberFrom(formData.get("closingDay"), 25)), 1, 31),
       dueDay: clamp(Math.round(numberFrom(formData.get("dueDay"), 5)), 1, 31),
     },
   });
-  revalidatePath("/", "layout");
-  redirect("/config?ok=cartao");
+  revalidateApp();
+  redirect("/config?ok=cartao-salvo");
+}
+
+export async function deleteCardAction(formData: FormData) {
+  const id = text(formData.get("id"));
+  if (!id) redirect("/config");
+  // Desvincula transações associadas para não violar foreign key
+  await prisma.transaction.updateMany({
+    where: { cardId: id },
+    data: { cardId: null },
+  });
+  await prisma.card.delete({
+    where: { id },
+  });
+  revalidateApp();
+  redirect("/config?ok=cartao-excluido");
+}
+
+export async function seedCategoriesAction() {
+  const categoryData = [
+    { name: "Renda", emoji: "💵", color: "#34d399" },
+    { name: "Alimentação", emoji: "🍔", color: "#fbbf24" },
+    { name: "Assinaturas", emoji: "📺", color: "#a78bfa" },
+    { name: "Saúde", emoji: "💊", color: "#fb7185" },
+    { name: "Transporte", emoji: "🚗", color: "#38bdf8" },
+    { name: "Compras", emoji: "🛍️", color: "#f472b6" },
+    { name: "Pet", emoji: "🐾", color: "#f59e0b" },
+    { name: "Academia", emoji: "🏋️", color: "#34d399" },
+    { name: "Presentes", emoji: "🎁", color: "#c084fc" },
+    { name: "Lazer", emoji: "🎮", color: "#60a5fa" },
+    { name: "Moradia", emoji: "🏠", color: "#a3e635" },
+    { name: "Outros", emoji: "📦", color: "#94a3b8" },
+  ];
+  const existing = await prisma.category.findMany({ select: { name: true } });
+  const existingNames = new Set(existing.map((c) => c.name));
+  const toCreate = categoryData.filter((c) => !existingNames.has(c.name));
+  if (toCreate.length > 0) {
+    await prisma.category.createMany({ data: toCreate });
+  }
+  revalidateApp();
+  redirect("/config?ok=categorias-criadas");
 }
 
 // ---------------------------------------------------------------- utilidades
