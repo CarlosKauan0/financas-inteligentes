@@ -40,3 +40,4 @@ export async function GET(request: Request) {
   const all = await prisma.category.findMany({ orderBy: { name: "asc" } });
   return NextResponse.json({ created: toCreate.length, total: all.length, categories: all });
 }
+

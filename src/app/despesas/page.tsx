@@ -65,6 +65,123 @@ export default async function DespesasPage({
           <Stat label={`Retido p/ ${monthLabel(nextMonth).split(" ")[0]}`} value={brl(deferredTotal)} emoji="⏳" hint={`${data.deferred.length} compra(s) agendada(s)`} />
         </section>
 
+        {/* ── SEÇÃO DE ENTRADA: IA OU MANUAL (BEM NO TOPO) ── */}
+        <div className="space-y-3">
+          <AiTextImport
+            month={data.month}
+            cards={data.cards.map((c) => ({ id: c.id, name: c.name }))}
+            persons={data.persons.map((p) => ({ id: p.id, name: p.name }))}
+          />
+
+          <section className="panel overflow-hidden">
+            <details className="details-box" open={params.ok === "criado" ? false : false}>
+              <summary className="flex items-center justify-between px-4 py-3 sm:px-5">
+                <span className="flex items-center gap-2 text-sm font-bold text-slate-100">
+                  ➕ Novo lançamento manual (formulário)
+                </span>
+                <span className="chevron text-[10px] text-slate-500 transition">▼</span>
+              </summary>
+              <form action={createTransactionAction} className="space-y-3 border-t border-white/5 px-4 py-4 sm:px-5">
+                <input type="hidden" name="redirectTo" value={redirectTo} />
+                <input type="hidden" name="month" value={data.month} />
+                {/* Defaults ocultos para campos avançados */}
+                <input type="hidden" name="ownership" value="MINE" />
+                <input type="hidden" name="splitMinePercent" value="100" />
+
+                {/* Linha 1: Descrição */}
+                <label>
+                  <span className="label">Descrição</span>
+                  <input name="description" required placeholder="Ex.: Fralda, Pix no crédito, Academia..." className="input" />
+                </label>
+
+                {/* Linha 2: Valor + Parcelas */}
+                <div className="grid grid-cols-2 gap-3">
+                  <label>
+                    <span className="label">Valor (R$)</span>
+                    <input name="amount" required inputMode="decimal" placeholder="120,77" className="input" />
+                  </label>
+                  <label>
+                    <span className="label">Parcelas</span>
+                    <input name="installments" type="number" min={1} max={48} defaultValue={1} className="input" />
+                  </label>
+                </div>
+
+                {/* Linha 3: Cartão + Tipo */}
+                <div className="grid grid-cols-2 gap-3">
+                  <label>
+                    <span className="label">Cartão</span>
+                    <select name="cardId" className="select" defaultValue="none">
+                      <option value="none">Avulso (sem cartão)</option>
+                      {data.cards.map((card) => (
+                        <option key={card.id} value={card.id}>
+                          {card.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span className="label">Tipo</span>
+                    <select name="kind" className="select">
+                      <option value="EXPENSE">💸 Despesa</option>
+                      <option value="PIX_CREDIT">💙 Pix crédito</option>
+                      <option value="INCOME">💰 Receita</option>
+                    </select>
+                  </label>
+                </div>
+
+                {/* Opções avançadas recolhidas */}
+                <details className="group">
+                  <summary className="cursor-pointer select-none text-[11px] text-slate-500 hover:text-slate-300 transition list-none flex items-center gap-1">
+                    <span className="group-open:hidden">▶</span>
+                    <span className="hidden group-open:inline">▼</span>
+                    Mais opções (pessoa que deve, categoria, split, observações)
+                  </summary>
+                  <div className="mt-3 grid grid-cols-2 gap-3">
+                    <label>
+                      <span className="label">Pessoa que deve (reembolsável)</span>
+                      <select name="personId" className="select" defaultValue="none">
+                        <option value="none">Minha despesa (não cobrar ninguém)</option>
+                        {data.persons.map((person) => (
+                          <option key={person.id} value={person.id}>
+                            {person.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      <span className="label">Categoria</span>
+                      <select name="categoryId" className="select" defaultValue="none">
+                        <option value="none">Sem categoria</option>
+                        {categories.map((category) => (
+                          <option key={category.id} value={category.id}>
+                            {category.emoji} {category.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="col-span-2">
+                      <span className="label">Observações</span>
+                      <input name="notes" placeholder="Ex.: combinado com a pessoa, parcela extra..." className="input" />
+                    </label>
+                    <label className="flex items-center gap-2 text-[11px] text-slate-400">
+                      <input type="checkbox" name="recurring" className="h-4 w-4 accent-mint" />
+                      Recorrente (replica todo mês)
+                    </label>
+                    <label className="flex items-center gap-2 text-[11px] text-slate-400">
+                      <input type="checkbox" name="deferredToNext" className="h-4 w-4 accent-sun" />
+                      Só no próximo mês
+                    </label>
+                  </div>
+                </details>
+
+                <SubmitButton className="btn-primary w-full" pendingLabel="Salvando...">
+                  Salvar lançamento
+                </SubmitButton>
+              </form>
+            </details>
+          </section>
+        </div>
+
         <section className="panel panel-pad">
           <SectionTitle
             emoji="💳"
@@ -169,121 +286,6 @@ export default async function DespesasPage({
               ))
             )}
           </div>
-        </section>
-
-        {/* ── Importação com IA ── */}
-        <AiTextImport
-          month={data.month}
-          cards={data.cards.map((c) => ({ id: c.id, name: c.name }))}
-          persons={data.persons.map((p) => ({ id: p.id, name: p.name }))}
-        />
-
-        <section className="panel overflow-hidden">
-          <details className="details-box" open={params.ok === "criado" ? false : false}>
-            <summary className="flex items-center justify-between px-4 py-3.5 sm:px-5">
-              <span className="flex items-center gap-2 text-sm font-bold text-slate-100">
-                ➕ Novo lançamento manual
-              </span>
-              <span className="chevron text-[10px] text-slate-500 transition">▼</span>
-            </summary>
-            <form action={createTransactionAction} className="space-y-3 border-t border-white/5 px-4 py-4 sm:px-5">
-              <input type="hidden" name="redirectTo" value={redirectTo} />
-              <input type="hidden" name="month" value={data.month} />
-              {/* Defaults ocultos para campos avançados */}
-              <input type="hidden" name="ownership" value="MINE" />
-              <input type="hidden" name="splitMinePercent" value="100" />
-
-              {/* Linha 1: Descrição */}
-              <label>
-                <span className="label">Descrição</span>
-                <input name="description" required placeholder="Ex.: Fralda, Pix no crédito, Academia..." className="input" />
-              </label>
-
-              {/* Linha 2: Valor + Parcelas */}
-              <div className="grid grid-cols-2 gap-3">
-                <label>
-                  <span className="label">Valor (R$)</span>
-                  <input name="amount" required inputMode="decimal" placeholder="120,77" className="input" />
-                </label>
-                <label>
-                  <span className="label">Parcelas</span>
-                  <input name="installments" type="number" min={1} max={48} defaultValue={1} className="input" />
-                </label>
-              </div>
-
-              {/* Linha 3: Cartão + Tipo */}
-              <div className="grid grid-cols-2 gap-3">
-                <label>
-                  <span className="label">Cartão</span>
-                  <select name="cardId" className="select" defaultValue="none">
-                    <option value="none">Avulso (sem cartão)</option>
-                    {data.cards.map((card) => (
-                      <option key={card.id} value={card.id}>
-                        {card.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <span className="label">Tipo</span>
-                  <select name="kind" className="select">
-                    <option value="EXPENSE">💸 Despesa</option>
-                    <option value="PIX_CREDIT">💙 Pix crédito</option>
-                    <option value="INCOME">💰 Receita</option>
-                  </select>
-                </label>
-              </div>
-
-              {/* Opções avançadas recolhidas */}
-              <details className="group">
-                <summary className="cursor-pointer select-none text-[11px] text-slate-500 hover:text-slate-300 transition list-none flex items-center gap-1">
-                  <span className="group-open:hidden">▶</span>
-                  <span className="hidden group-open:inline">▼</span>
-                  Mais opções (pessoa, categoria, split, observações)
-                </summary>
-                <div className="mt-3 grid grid-cols-2 gap-3">
-                  <label>
-                    <span className="label">Pessoa que deve</span>
-                    <select name="personId" className="select" defaultValue="none">
-                      <option value="none">Minha despesa</option>
-                      {data.persons.map((person) => (
-                        <option key={person.id} value={person.id}>
-                          {person.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    <span className="label">Categoria</span>
-                    <select name="categoryId" className="select" defaultValue="none">
-                      <option value="none">Sem categoria</option>
-                      {categories.map((category) => (
-                        <option key={category.id} value={category.id}>
-                          {category.emoji} {category.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="col-span-2">
-                    <span className="label">Observações</span>
-                    <input name="notes" placeholder="Ex.: combinado com a pessoa, parcela extra..." className="input" />
-                  </label>
-                  <label className="flex items-center gap-2 text-[11px] text-slate-400">
-                    <input type="checkbox" name="recurring" className="h-4 w-4 accent-mint" />
-                    Recorrente (replica todo mês)
-                  </label>
-                  <label className="flex items-center gap-2 text-[11px] text-slate-400">
-                    <input type="checkbox" name="deferredToNext" className="h-4 w-4 accent-sun" />
-                    Só no próximo mês
-                  </label>
-                </div>
-              </details>
-
-              <SubmitButton className="btn-primary w-full" pendingLabel="Salvando...">
-                Salvar lançamento
-              </SubmitButton>
-            </form>
-          </details>
         </section>
 
         <section className="panel panel-pad">

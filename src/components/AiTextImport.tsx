@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { ParsedEntry } from "@/app/api/ai/import-text/route";
+import type { ParsedEntry } from "@/lib/import-types";
 
 type Card = { id: string; name: string };
 type Person = { id: string; name: string };
@@ -143,16 +143,33 @@ export function AiTextImport({
   }
 
   return (
-    <section className="panel overflow-hidden">
+    <section className="panel overflow-hidden border-mint/25 bg-gradient-to-r from-mint/[0.04] to-transparent">
       <button
         type="button"
-        className="flex w-full items-center justify-between px-4 py-3.5 sm:px-5"
+        className="flex w-full items-center justify-between px-4 py-3.5 sm:px-5 transition hover:bg-white/[0.02]"
         onClick={() => setOpen((v) => !v)}
       >
-        <span className="flex items-center gap-2 text-sm font-bold text-slate-100">
-          🤖 Importar com IA (colar bloco de notas)
+        <div className="flex items-center gap-3 text-left">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-mint/15 text-lg shadow-inner">
+            🤖
+          </span>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-bold text-slate-100">
+                Importar com IA (colar bloco de notas)
+              </span>
+              <span className="rounded-full border border-mint/30 bg-mint/10 px-2 py-0.5 text-[9px] font-semibold text-mint">
+                Recomendado ✨
+              </span>
+            </div>
+            <p className="mt-0.5 text-[11px] text-slate-400">
+              Cole sua lista de gastos e a IA preenche despesas, faturas e cobranças de terceiros automaticamente.
+            </p>
+          </div>
+        </div>
+        <span className="shrink-0 text-[11px] font-bold text-mint pl-2">
+          {open ? "▲ Fechar" : "▼ Abrir"}
         </span>
-        <span className="text-[10px] text-slate-500 transition">{open ? "▲" : "▼"}</span>
       </button>
 
       {open && (
@@ -160,12 +177,29 @@ export function AiTextImport({
           {/* ── STEP: idle / paste ── */}
           {(step === "idle" || step === "parsing") && (
             <div className="space-y-3">
-              <p className="text-[11px] text-slate-400">
-                Cole abaixo seu bloco de notas com despesas, recebíveis e parcelamentos. A IA vai extrair
-                tudo automaticamente — você só confirma antes de salvar.
-              </p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] text-slate-400">
+                  Cole seu bloco de notas abaixo. A IA identifica cartões (Nubank, PicPay, Renner), cobranças (Junior, Mãe...) e parcelas:
+                </p>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      if (navigator?.clipboard?.readText) {
+                        const clip = await navigator.clipboard.readText();
+                        if (clip) setText(clip);
+                      }
+                    } catch {
+                      // clipboard permission denied
+                    }
+                  }}
+                  className="btn-ghost btn-xs shrink-0 text-mint"
+                >
+                  📋 Colar do clipboard
+                </button>
+              </div>
               <textarea
-                className="input min-h-[180px] resize-y font-mono text-[11px]"
+                className="input min-h-[200px] resize-y font-mono text-[11px]"
                 placeholder={"💰 VALORES A RECEBER\n🟢 JUNIOR:\n* pix no crédito (2 de 2): R$ 37,50\n...\n\n💸 DESPESAS A PAGAR\n🔴 NUBANK (Total Fatura: R$ 491,82)\n* Plano (6 de 12): R$ 20,00\n..."}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
@@ -180,9 +214,9 @@ export function AiTextImport({
                 type="button"
                 onClick={handleParse}
                 disabled={step === "parsing" || !text.trim()}
-                className="btn-primary w-full"
+                className="btn-primary w-full shadow-lg shadow-mint/10"
               >
-                {step === "parsing" ? "⏳ Analisando com IA..." : "✨ Analisar texto"}
+                {step === "parsing" ? "⏳ Analisando com IA..." : "✨ Analisar texto e extrair lançamentos"}
               </button>
             </div>
           )}

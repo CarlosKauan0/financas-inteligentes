@@ -9,37 +9,55 @@ export function aiConfigured(): boolean {
 async function callGemini(prompt: string): Promise<string | null> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) return null;
-  const rawModel = process.env.GEMINI_MODEL || "gemini-2.5-flash";
-  const model = /^[a-zA-Z0-9._-]+$/.test(rawModel) ? rawModel : "gemini-2.0-flash";
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 25_000);
-  try {
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": key,
+
+  // Lista de modelos suportados com fallback automático
+  const configured = process.env.GEMINI_MODEL;
+  const models = [
+    configured,
+    "gemini-2.5-flash",
+    "gemini-1.5-flash",
+    "gemini-1.5-pro",
+  ].filter((m): m is string => Boolean(m && !m.includes("2.0-flash") && !m.includes("preview-05-20")));
+
+  for (const model of models) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 25_000);
+    try {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": key,
+          },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { temperature: 0.4, maxOutputTokens: 900 },
+          }),
+          signal: controller.signal,
+          cache: "no-store",
         },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.4, maxOutputTokens: 900 },
-        }),
-        signal: controller.signal,
-        cache: "no-store",
-      },
-    );
-    if (!response.ok) return null;
-    const payload = (await response.json()) as {
-      candidates?: { content?: { parts?: { text?: string }[] } }[];
-    };
-    return payload.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("") || null;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timeout);
+      );
+      if (response.ok) {
+        const payload = (await response.json()) as {
+          candidates?: { content?: { parts?: { text?: string }[] } }[];
+        };
+        const text = payload.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("");
+        if (text) return text;
+      }
+      // Se for 404 (modelo não existe), tenta o próximo candidato
+      if (response.status === 404) {
+        console.warn(`[AI] Modelo ${model} retornou 404, tentando próximo...`);
+        continue;
+      }
+    } catch (err) {
+      console.warn(`[AI] Erro ao chamar modelo ${model}:`, err);
+    } finally {
+      clearTimeout(timeout);
+    }
   }
+  return null;
 }
 
 async function callOpenAI(prompt: string): Promise<string | null> {

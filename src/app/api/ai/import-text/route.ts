@@ -1,24 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import type { ParsedEntry } from "@/lib/import-types";
 
-// ---------------------------------------------------------------- tipos
-
-export type ParsedEntry = {
-  description: string;
-  amount: number;
-  kind: "EXPENSE" | "PIX_CREDIT" | "INCOME";
-  installmentNumber?: number;
-  installmentsTotal?: number;
-  personName?: string | null; // nome da pessoa que deve (recebíveis) ou nenhum
-  cardHint?: string | null; // hint do cartão (PICPAY, NUBANK, RENNER…)
-  deferredToNext?: boolean; // "somente no próximo mês"
-  splitMinePercent?: number; // 50 se split, 100 se minha
-  ownership?: "MINE" | "THIRD" | "SPLIT";
-  notes?: string;
-};
+export type { ParsedEntry };
 
 export type ImportTextResponse =
-  | { ok: true; entries: ParsedEntry[]; rawJson: string }
+  | { ok: true; entries: ParsedEntry[]; rawJson?: string; source?: "ai" | "fallback" }
   | { ok: false; error: string };
 
 // ---------------------------------------------------------------- prompt
@@ -30,21 +17,21 @@ PESSOAS CADASTRADAS NO SISTEMA: ${persons.length ? persons.join(", ") : "(nenhum
 CARTÕES CADASTRADOS NO SISTEMA: ${cards.length ? cards.join(", ") : "(nenhum)"}
 
 REGRAS:
-1. Cada item com "* " ou "•" é um lançamento separado.
-2. Se o item aparece em "VALORES A RECEBER" sob uma pessoa (ex: 🟢 MÃE), é uma despesa EXPENSE (ou PIX_CREDIT se contiver "pix no crédito"), mas o campo "personName" deve ser o nome exato da pessoa que deve (a quem você vai cobrar). ownership = "THIRD".
-3. Se o item aparece em "DESPESAS A PAGAR", é uma EXPENSE (ou PIX_CREDIT) sem personName. ownership = "MINE" se for "sua parte", "SPLIT" se houver split.
-4. Se contiver "pix no crédito" ou "pix no credito", kind = "PIX_CREDIT".
-5. Se contiver "pensão" ou "receita", kind = "INCOME". ownership = "MINE".
-6. Para parcelas como "(2 de 5)", installmentNumber=2 e installmentsTotal=5. Se for "(5 de 5)" a parcela é a última.
-7. Se a seção diz "Somente no prox" ou "somente no próximo mês", deferredToNext = true.
-8. cardHint: o nome do cartão mais próximo acima do item no texto (PICPAY, NUBANK, RENNER, etc). null se for avulso.
-9. amount é sempre o valor numérico do item (R$ X,XX), sem o "R$".
+1. Cada item com "* " ou "•" ou "-" com valor em R$ é um lançamento separado.
+2. Se o item aparece em "VALORES A RECEBER" sob uma pessoa (ex: 🟢 MÃE, JUNIOR, Raquel, etc.), é uma despesa com o campo "personName" sendo o nome da pessoa que deve (a quem vai cobrar). ownership = "THIRD".
+3. Se o item aparece em "DESPESAS A PAGAR", é uma despesa. ownership = "MINE" (ou "SPLIT" se houver indicação de divisão).
+4. Se contiver "pix no crédito" ou "pix no credito" ou "pix credito", kind = "PIX_CREDIT".
+5. Se contiver "pensão" ou "receita" ou "salário", kind = "INCOME", ownership = "MINE".
+6. Para parcelas como "(2 de 5)", installmentNumber=2 e installmentsTotal=5.
+7. Se a seção diz "Somente no prox" ou "somente no próximo mês" ou similar, deferredToNext = true.
+8. cardHint: o nome do cartão mais próximo acima do item no texto (PICPAY, NUBANK, RENNER, etc). Se não estiver sob nenhum cartão, cardHint = null.
+9. amount é sempre o valor numérico do item em reais, float positivo (ex: 120.77).
 10. splitMinePercent: 100 para MINE, 0 para THIRD, 50 para SPLIT.
-11. personName deve ser exatamente como aparece no texto (MÃE, JUNIOR, etc).
-12. Não inclua linhas de total (⭐ TOTAL, RESUMO, etc).
-13. Não inclua entradas "PAGO" (já pagas), apenas sinalize nas notes.
+11. personName deve ser exatamente o nome da pessoa (ex: "JUNIOR", "MÃE", "Raquel", "MICHELY").
+12. Ignore linhas de total (ex: ⭐ TOTAL, RESUMO DO MÊS, SALDO).
+13. Se estiver marcado como "(PAGO)", pode incluir nas notes "[JÁ PAGO]".
 
-Responda APENAS com um array JSON válido, sem markdown, sem explicações:
+Responda APENAS com um array JSON válido, sem markdown, sem código extra:
 [
   {
     "description": "...",
@@ -65,6 +52,99 @@ TEXTO A ANALISAR:
 ${text}`;
 }
 
+// ---------------------------------------------------------------- parser local (fallback)
+
+function parseLocally(text: string): ParsedEntry[] {
+  const lines = text.split("\n");
+  const entries: ParsedEntry[] = [];
+
+  let currentSection: "RECEBER" | "PAGAR" = "PAGAR";
+  let currentPerson: string | null = null;
+  let currentCard: string | null = null;
+  let isDeferred = false;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    // Detecta seções
+    if (/RECEBER/i.test(line)) {
+      currentSection = "RECEBER";
+      currentPerson = null;
+      currentCard = null;
+      continue;
+    }
+    if (/DESPESAS|PAGAR/i.test(line)) {
+      currentSection = "PAGAR";
+      currentPerson = null;
+      currentCard = null;
+      continue;
+    }
+    if (/somente no prox/i.test(line)) {
+      isDeferred = true;
+    }
+
+    // Detecta pessoa: ex "🟢 JUNIOR:", "🟢 MÃE:", "🟢 Raquel:"
+    const personMatch = line.match(/(?:🟢|👤|\b)([A-Za-zÀ-ÿ0-9_ -]+?)\s*:\s*(?:R\$)?/i);
+    if (personMatch && currentSection === "RECEBER" && !line.startsWith("*") && !line.startsWith("-")) {
+      const name = personMatch[1].replace(/🟢|👤/g, "").trim();
+      if (name && !/TOTAL|VALORES/i.test(name)) {
+        currentPerson = name;
+      }
+    }
+
+    // Detecta cartão: ex "🔴 PICPAY", "🔴 NUBANK", "🔴 RENNER"
+    const cardMatch = line.match(/(?:🔴|💳|\b)(PICPAY|NUBANK|RENNER|INTER|ITAU|BRADESCO|SANTANDER|C6|NEON)\b/i);
+    if (cardMatch) {
+      currentCard = cardMatch[1].toUpperCase();
+    }
+
+    // Detecta itens com valor: "* pix no crédito (2 de 2): R$ 37,50"
+    const itemMatch =
+      line.match(/^[*\-•]\s*(.+?):\s*(?:R\$\s*)?([\d.,]+)(.*)$/i) ||
+      line.match(/^[*\-•]\s*(.+?)\s+R\$\s*([\d.,]+)(.*)$/i);
+
+    if (itemMatch) {
+      const rawDesc = itemMatch[1].trim();
+      const rawAmount = itemMatch[2].replace(/\./g, "").replace(",", ".");
+      const amount = Math.abs(parseFloat(rawAmount));
+      const trailing = itemMatch[3] || "";
+
+      if (amount > 0 && rawDesc && !/TOTAL|SALDO/i.test(rawDesc)) {
+        // Detecta parcelas: "(2 de 2)", "(11 de 12)"
+        const instMatch = rawDesc.match(/\((\d+)\s*de\s*(\d+)\)/i) || trailing.match(/\((\d+)\s*de\s*(\d+)\)/i);
+        const installmentNumber = instMatch ? parseInt(instMatch[1], 10) : undefined;
+        const installmentsTotal = instMatch ? parseInt(instMatch[2], 10) : 1;
+
+        // Limpa a descrição removendo o indicador de parcela
+        const cleanDesc = rawDesc.replace(/\(\d+\s*de\s*\d+\)/g, "").trim();
+
+        const isPix = /pix/i.test(cleanDesc);
+        const isIncome = /pens[ãa]o|sal[áa]rio|receita/i.test(cleanDesc);
+
+        const kind = isIncome ? "INCOME" : isPix ? "PIX_CREDIT" : "EXPENSE";
+        const ownership = currentSection === "RECEBER" && currentPerson ? "THIRD" : "MINE";
+
+        entries.push({
+          description: cleanDesc || "Lançamento",
+          amount,
+          kind,
+          installmentNumber,
+          installmentsTotal: isIncome ? 1 : installmentsTotal,
+          personName: currentSection === "RECEBER" ? currentPerson : null,
+          cardHint: currentSection === "PAGAR" ? currentCard : null,
+          deferredToNext: isDeferred || /somente no prox/i.test(line),
+          splitMinePercent: ownership === "MINE" ? 100 : 0,
+          ownership,
+          notes: /pago/i.test(line) ? "[JÁ PAGO]" : "",
+        });
+      }
+    }
+  }
+
+  return entries;
+}
+
 // ---------------------------------------------------------------- handler
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
@@ -79,11 +159,24 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
 
     const key = process.env.GEMINI_API_KEY;
+
+    // Se não tiver chave de IA configurada, faz o parse local direto
     if (!key) {
-      return NextResponse.json<ImportTextResponse>({ ok: false, error: "GEMINI_API_KEY não configurada." }, { status: 500 });
+      const localEntries = parseLocally(rawText);
+      if (localEntries.length > 0) {
+        return NextResponse.json<ImportTextResponse>({
+          ok: true,
+          entries: localEntries,
+          source: "fallback",
+        });
+      }
+      return NextResponse.json<ImportTextResponse>({
+        ok: false,
+        error: "GEMINI_API_KEY não configurada e nenhum lançamento pôde ser identificado pelo parser padrão.",
+      }, { status: 500 });
     }
 
-    // Busca pessoas e cartões para incluir no prompt
+    // Busca pessoas e cartões para contextualizar o prompt
     const [persons, cards] = await Promise.all([
       prisma.person.findMany({ select: { name: true } }),
       prisma.card.findMany({ select: { name: true, id: true } }),
@@ -93,40 +186,73 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     const prompt = buildPrompt(rawText, personNames, cardNames);
 
-    const rawModel = process.env.GEMINI_MODEL || "gemini-2.5-flash";
-    const model = /^[a-zA-Z0-9._-]+$/.test(rawModel) ? rawModel : "gemini-2.0-flash";
-
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 30_000);
+    // Lista de modelos suportados em ordem de tentativa
+    const configuredModel = process.env.GEMINI_MODEL;
+    const candidateModels = [
+      configuredModel,
+      "gemini-2.5-flash",
+      "gemini-1.5-flash",
+      "gemini-1.5-pro",
+    ].filter((m): m is string => Boolean(m && !m.includes("2.0-flash") && !m.includes("preview-05-20")));
 
     let rawJson = "";
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0.1, maxOutputTokens: 4096 },
-          }),
-          signal: controller.signal,
-          cache: "no-store",
-        },
-      );
-      if (!res.ok) {
-        const detail = await res.text().catch(() => "");
-        return NextResponse.json<ImportTextResponse>({ ok: false, error: `Gemini HTTP ${res.status}: ${detail.slice(0, 200)}` }, { status: 500 });
+    let lastError = "";
+
+    for (const model of candidateModels) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 25_000);
+
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: { temperature: 0.1, maxOutputTokens: 4096 },
+            }),
+            signal: controller.signal,
+            cache: "no-store",
+          },
+        );
+
+        if (res.ok) {
+          const payload = (await res.json()) as {
+            candidates?: { content?: { parts?: { text?: string }[] } }[];
+          };
+          rawJson = payload.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
+          if (rawJson) break; // Sucesso com esse modelo!
+        } else {
+          const detail = await res.text().catch(() => "");
+          lastError = `Modelo ${model} HTTP ${res.status}: ${detail.slice(0, 160)}`;
+          console.warn(`[AI Import] ${lastError}, tentando próximo modelo...`);
+        }
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : String(err);
+      } finally {
+        clearTimeout(timeout);
       }
-      const payload = (await res.json()) as {
-        candidates?: { content?: { parts?: { text?: string }[] } }[];
-      };
-      rawJson = payload.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
-    } finally {
-      clearTimeout(timeout);
     }
 
-    // Limpa markdown caso o modelo coloque ```json
+    // Se nenhum modelo da IA respondeu, aciona o parser local
+    if (!rawJson) {
+      console.warn("[AI Import] Todos os modelos falharam. Acionando fallback local...");
+      const localEntries = parseLocally(rawText);
+      if (localEntries.length > 0) {
+        return NextResponse.json<ImportTextResponse>({
+          ok: true,
+          entries: localEntries,
+          source: "fallback",
+        });
+      }
+      return NextResponse.json<ImportTextResponse>({
+        ok: false,
+        error: `Não foi possível analisar com a IA (${lastError}). Tente novamente.`,
+      }, { status: 500 });
+    }
+
+    // Limpa markdown caso o modelo coloque ```json ... ```
     const cleaned = rawJson.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
 
     let entries: ParsedEntry[];
@@ -135,8 +261,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       if (!Array.isArray(parsed)) throw new Error("Resposta não é array.");
       entries = parsed as ParsedEntry[];
     } catch {
+      // Se a IA gerou JSON inválido, tenta o parser local antes de desistir
+      const localEntries = parseLocally(rawText);
+      if (localEntries.length > 0) {
+        return NextResponse.json<ImportTextResponse>({
+          ok: true,
+          entries: localEntries,
+          source: "fallback",
+        });
+      }
       return NextResponse.json<ImportTextResponse>(
-        { ok: false, error: `IA retornou JSON inválido: ${cleaned.slice(0, 300)}` },
+        { ok: false, error: `IA retornou formato inválido. Tente novamente.` },
         { status: 500 },
       );
     }
@@ -158,7 +293,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         notes: e.notes ? String(e.notes).slice(0, 200) : "",
       }));
 
-    return NextResponse.json<ImportTextResponse>({ ok: true, entries: safe, rawJson: cleaned });
+    return NextResponse.json<ImportTextResponse>({ ok: true, entries: safe, rawJson: cleaned, source: "ai" });
   } catch (error) {
     console.error("[import-text]", error);
     return NextResponse.json<ImportTextResponse>(
@@ -167,4 +302,3 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     );
   }
 }
-
