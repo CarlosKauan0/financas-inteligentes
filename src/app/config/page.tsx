@@ -301,7 +301,7 @@ export default async function ConfigPage({
             title="Open Finance (Pluggy)"
             subtitle="Conexão automática com Nubank, PicPay, Renner e outros via Pluggy."
           />
-          <PluggyPanel configured={pluggyConfigured} />
+          <PluggyPanel configured={pluggyConfigured} defaultItemId={process.env.PLUGGY_ITEM_ID ?? ""} />
         </section>
 
         <section className="panel panel-pad">

@@ -1,12 +1,40 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-export default function PluggyPanel({ configured }: { configured: boolean }) {
-  const [itemId, setItemId] = useState("");
+export default function PluggyPanel({
+  configured,
+  defaultItemId = "",
+}: {
+  configured: boolean;
+  defaultItemId?: string;
+}) {
+  const [itemId, setItemId] = useState(defaultItemId);
   const [token, setToken] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState<"token" | "sync" | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("pluggy_item_id");
+      if (saved) {
+        setItemId(saved);
+      } else if (defaultItemId) {
+        setItemId(defaultItemId);
+      }
+    } catch {
+      // Ignora erro em ambientes restritos de storage
+    }
+  }, [defaultItemId]);
+
+  function handleItemIdChange(val: string) {
+    setItemId(val);
+    try {
+      localStorage.setItem("pluggy_item_id", val);
+    } catch {
+      // noop
+    }
+  }
 
   async function getToken() {
     setLoading("token");
@@ -36,10 +64,15 @@ export default function PluggyPanel({ configured }: { configured: boolean }) {
       const payload = (await response.json()) as {
         created?: number;
         skipped?: number;
+        accounts?: number;
+        cards?: number;
         error?: string;
       };
       if (!response.ok) throw new Error(payload.error ?? "Falha na sincronização");
-      setMessage(`✅ ${payload.created ?? 0} transação(ões) importada(s), ${payload.skipped ?? 0} já existente(s).`);
+      const count = itemId.split(/[,;\n]+/).filter(Boolean).length;
+      setMessage(
+        `✅ ${count > 1 ? `${count} bancos sincronizados: ` : ""}${payload.created ?? 0} nova(s) transação(ões) enviada(s) para a triagem, ${payload.skipped ?? 0} já existente(s) (${payload.accounts ?? 0} conta(s)).`,
+      );
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Falha ao sincronizar.");
     } finally {
@@ -60,24 +93,38 @@ export default function PluggyPanel({ configured }: { configured: boolean }) {
         </span>
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={getToken} disabled={!configured || loading !== null} className="btn-ghost btn-xs">
-          {loading === "token" ? "Gerando..." : "1. Gerar connect token"}
-        </button>
-        <input
-          value={itemId}
-          onChange={(event) => setItemId(event.target.value)}
-          placeholder="Item ID do Pluggy"
-          className="input max-w-[240px] py-1.5 text-xs"
-        />
-        <button
-          type="button"
-          onClick={sync}
-          disabled={!configured || !itemId || loading !== null}
-          className="btn-primary btn-xs"
-        >
-          {loading === "sync" ? "Sincronizando..." : "2. Sincronizar transações"}
-        </button>
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={getToken}
+            disabled={!configured || loading !== null}
+            className="btn-ghost btn-xs shrink-0"
+          >
+            {loading === "token" ? "Gerando..." : "1. Gerar connect token"}
+          </button>
+        </div>
+
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <input
+            value={itemId}
+            onChange={(event) => handleItemIdChange(event.target.value)}
+            placeholder="Item IDs (ex: id_banco1, id_banco2)"
+            className="input flex-1 min-w-[280px] max-w-lg py-1.5 text-xs font-mono"
+          />
+          <button
+            type="button"
+            onClick={sync}
+            disabled={!configured || !itemId.trim() || loading !== null}
+            className="btn-primary btn-xs shrink-0 whitespace-nowrap"
+          >
+            {loading === "sync" ? "Sincronizando..." : "2. Sincronizar transações"}
+          </button>
+        </div>
+
+        <p className="text-[10px] leading-relaxed text-slate-500">
+          💡 Para múltiplos bancos, cole os <strong>dois IDs separados por vírgula</strong> (ex: <code className="text-slate-400">id_nubank, id_inter</code>). O sistema sincroniza todos juntos.
+        </p>
       </div>
 
       {token && (
@@ -99,7 +146,7 @@ export default function PluggyPanel({ configured }: { configured: boolean }) {
         Webhook: <code className="text-slate-400">POST /api/webhooks/pluggy</code> com header{" "}
         <code className="text-slate-400">x-webhook-secret</code> ={" "}
         <code className="text-slate-400">PLUGGY_WEBHOOK_SECRET</code>. Novas transações entram como{" "}
-        <strong className="text-slate-400">PENDING_TRIAGE</strong> na fila.
+        <strong className="text-slate-400">PENDING_TRIAGE</strong> na fila de triagem.
       </p>
     </div>
   );

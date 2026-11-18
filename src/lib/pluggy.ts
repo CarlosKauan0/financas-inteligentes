@@ -222,9 +222,13 @@ export type PluggySyncResult = {
 };
 
 export async function syncPluggyItem(itemId: string): Promise<PluggySyncResult> {
-  if (!itemId) throw new Error("Informe o itemId da conexão Pluggy.");
+  const itemIds = itemId
+    .split(/[,;\n]+/)
+    .map((id) => id.trim())
+    .filter(Boolean);
 
-  const accounts = await listAccounts(itemId);
+  if (itemIds.length === 0) throw new Error("Informe o(s) itemId(s) da conexão Pluggy.");
+
   const categories = await prisma.category.findMany();
   const categoryMap = new Map(categories.map((category) => [category.name, category.id]));
   const from = new Date(Date.now() - 120 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -232,31 +236,37 @@ export async function syncPluggyItem(itemId: string): Promise<PluggySyncResult> 
   let created = 0;
   let skipped = 0;
   let cards = 0;
+  let accountsTotal = 0;
 
-  for (const account of accounts) {
-    const cardId = await resolveCard(account);
-    if (cardId) cards += 1;
-    const transactions = await listTransactions(account.id, from);
-    for (const tx of transactions) {
-      const imported = await importTransaction(
-        tx,
-        cardId,
-        categoryMap,
-        account.type === "CREDIT_CARD",
-      );
-      if (imported) created += 1;
-      else skipped += 1;
+  for (const currentId of itemIds) {
+    const accounts = await listAccounts(currentId);
+    accountsTotal += accounts.length;
+
+    for (const account of accounts) {
+      const cardId = await resolveCard(account);
+      if (cardId) cards += 1;
+      const transactions = await listTransactions(account.id, from);
+      for (const tx of transactions) {
+        const imported = await importTransaction(
+          tx,
+          cardId,
+          categoryMap,
+          account.type === "CREDIT_CARD",
+        );
+        if (imported) created += 1;
+        else skipped += 1;
+      }
     }
   }
 
   await prisma.auditLog.create({
     data: {
       action: "PLUGGY_SYNC",
-      detail: `item ${itemId} | ${created} criadas | ${skipped} ignoradas | ${accounts.length} contas`,
+      detail: `${itemIds.length} item(s) (${itemIds.join(", ")}) | ${created} criadas | ${skipped} ignoradas | ${accountsTotal} contas`,
     },
   });
 
-  return { created, skipped, accounts: accounts.length, cards };
+  return { created, skipped, accounts: accountsTotal, cards };
 }
 
 /** Webhook: importa uma transação avulsa (sem conta mapeada). */

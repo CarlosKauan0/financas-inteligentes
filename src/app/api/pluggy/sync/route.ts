@@ -15,7 +15,10 @@ export async function POST(request: Request) {
   const itemId = body.itemId || process.env.PLUGGY_ITEM_ID || "";
 
   if (!itemId) {
-    return Response.json({ error: "Informe o itemId da conexão Pluggy." }, { status: 400 });
+    return Response.json(
+      { error: "Informe o(s) itemId(s) da conexão Pluggy (pode ser mais de um, separados por vírgula)." },
+      { status: 400 },
+    );
   }
 
   try {
