@@ -1,10 +1,12 @@
 import Link from "next/link";
 import AppShell from "@/components/AppShell";
 import { MonthNav } from "@/components/MonthNav";
+import { SubmitButton } from "@/components/forms";
 import { Badge, Legend, Progress, SectionTitle, Stat } from "@/components/ui";
 import { brl, installmentLabel, pct } from "@/lib/finance";
 import { addMonths, monthLabel } from "@/lib/months";
 import { getDashboardData } from "@/lib/queries";
+import { setCardInvoiceOverrideAction } from "@/lib/actions";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Cartões" };
@@ -12,7 +14,7 @@ export const metadata = { title: "Cartões" };
 export default async function CartoesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ mes?: string }>;
+  searchParams: Promise<{ mes?: string; ok?: string }>;
 }) {
   const params = await searchParams;
   const data = await getDashboardData(params.mes);
@@ -40,6 +42,13 @@ export default async function CartoesPage({
             </Link>
           </div>
         </header>
+
+        {params.ok && (
+          <div className="rounded-2xl border border-mint/20 bg-mint/[0.07] px-4 py-2.5 text-[11px] text-mint flex items-center gap-2">
+            <span>✅</span>
+            <span>Valor total da fatura atualizado com sucesso!</span>
+          </div>
+        )}
 
         <section className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
           <Stat label="Fatura total" value={brl(summary.faturaTotal)} emoji="🧾" tone="coral" />
@@ -88,6 +97,34 @@ export default async function CartoesPage({
                       </div>
                     </div>
                   </div>
+
+                  {/* Ajuste manual do valor real da fatura */}
+                  <details className="mt-2 rounded-lg border border-white/5 bg-white/[0.015] px-3 py-2 text-right">
+                    <summary className="text-[11px] text-slate-400 hover:text-mint cursor-pointer list-none select-none inline-flex items-center gap-1.5">
+                      <span>✏️</span>
+                      <span>Definir valor real do boleto/fatura ({monthLabel(data.month)})</span>
+                    </summary>
+                    <form action={setCardInvoiceOverrideAction} className="mt-2.5 flex flex-wrap items-center justify-end gap-2">
+                      <input type="hidden" name="cardId" value={card.id} />
+                      <input type="hidden" name="month" value={data.month} />
+                      <input type="hidden" name="redirectTo" value={`/cartoes?mes=${data.month}`} />
+                      <span className="text-[10px] text-slate-400">Total fechado no app do banco:</span>
+                      <div className="relative">
+                        <span className="absolute left-2.5 top-1.5 text-xs text-slate-500">R$</span>
+                        <input
+                          name="amount"
+                          type="number"
+                          step="0.01"
+                          defaultValue={total || ""}
+                          placeholder="0,00"
+                          className="input py-1 pl-8 pr-2 text-xs w-36 text-right font-mono"
+                        />
+                      </div>
+                      <SubmitButton className="btn-primary btn-xs" pendingLabel="Salvando...">
+                        Salvar fatura real
+                      </SubmitButton>
+                    </form>
+                  </details>
 
                   <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
                     <div className="rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">

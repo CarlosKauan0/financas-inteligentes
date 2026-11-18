@@ -228,6 +228,7 @@ export function summarizeMonth(
   cards: CardLite[],
   persons: PersonLite[],
   fallbackIncome = 0,
+  invoiceOverrides?: Record<string, number>,
 ): MonthSummary {
   // Inclui arquivadas: o arquivamento é apenas um marcador de plano concluído,
   // e o histórico de meses anteriores continua visível.
@@ -321,6 +322,20 @@ export function summarizeMonth(
   const saldoProjetado = round2(
     incomeBaseline + thirdExpenses - faturaTotal - avulsosTotal,
   );
+
+  // Aplica overrides de valor real de fatura do cartão definido pelo usuário
+  if (invoiceOverrides) {
+    for (const [cardId, overrideTotal] of Object.entries(invoiceOverrides)) {
+      const entry = cardMap.get(cardId);
+      if (entry && overrideTotal > 0) {
+        const diff = round2(overrideTotal - entry.total);
+        entry.total = overrideTotal;
+        entry.third = Math.max(0, round2(overrideTotal - entry.mine));
+        faturaTotal = round2(faturaTotal + diff);
+        terceirosCartoes = round2(terceirosCartoes + diff);
+      }
+    }
+  }
 
   const people: PersonReceivable[] = [];
   const allPersons = new Map(persons.map((p) => [p.id, p]));

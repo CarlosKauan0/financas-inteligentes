@@ -493,6 +493,29 @@ export async function seedCategoriesAction() {
   redirect("/config?ok=categorias-criadas");
 }
 
+export async function setCardInvoiceOverrideAction(formData: FormData) {
+  const cardId = text(formData.get("cardId"));
+  const month = text(formData.get("month"));
+  const amount = numberFrom(formData.get("amount"), 0);
+  const back = safePath(formData.get("redirectTo"), "/cartoes");
+
+  if (!cardId || !isValidMonthKey(month)) redirect(back);
+
+  const key = `invoice_override_${cardId}_${month}`;
+  if (amount > 0) {
+    await prisma.setting.upsert({
+      where: { key },
+      update: { value: String(amount) },
+      create: { key, value: String(amount) },
+    });
+  } else {
+    await prisma.setting.deleteMany({ where: { key } });
+  }
+
+  revalidateApp();
+  redirect(withParam(back, "ok", "fatura-atualizada"));
+}
+
 // ---------------------------------------------------------------- utilidades
 
 export async function ensureCurrentCycle() {

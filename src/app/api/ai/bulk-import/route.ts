@@ -90,15 +90,32 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         }
 
         const deferredToNext = Boolean(entry.deferredToNext);
-        const firstReferenceMonth = deferredToNext ? addMonths(month, 1) : month;
+        const targetMonth = deferredToNext ? addMonths(month, 1) : month;
         const installmentsTotal = Math.min(48, Math.max(1, entry.installmentsTotal ?? 1));
+        const installmentNumber =
+          entry.installmentNumber && entry.installmentNumber >= 1
+            ? Math.min(installmentsTotal, entry.installmentNumber)
+            : 1;
+
+        // Se for compra parcelada em andamento (ex: parcela 11 de 12 a R$ 137,50):
+        // O valor digitado é o valor da parcela mensal, e a 1ª parcela começou meses atrás.
+        const firstReferenceMonth =
+          installmentsTotal > 1
+            ? addMonths(targetMonth, -(installmentNumber - 1))
+            : targetMonth;
+
+        const totalAmount =
+          installmentsTotal > 1
+            ? Math.round(Math.abs(entry.amount) * installmentsTotal * 100) / 100
+            : Math.abs(entry.amount);
+
         const splitMinePercent = Math.min(100, Math.max(0, entry.splitMinePercent ?? 100));
 
         const transaction = await prisma.transaction.create({
           data: {
             description: entry.description.slice(0, 180),
             kind,
-            amount: Math.abs(entry.amount),
+            amount: totalAmount,
             purchaseDate: new Date(),
             firstReferenceMonth,
             installmentsTotal: kind === "INCOME" ? 1 : installmentsTotal,

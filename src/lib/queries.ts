@@ -63,6 +63,7 @@ export type DashboardData = {
     saldo: number;
   }[];
   cardCommitments: Record<string, { future: number; nextMonth: number; count: number }>;
+  invoiceOverrides: Record<string, number>;
   rollover: { archived: number; recurringCreated: number } | null;
 };
 
@@ -96,6 +97,7 @@ export const getDashboardData = cache(async (monthInput?: string | null): Promis
     pendingTriage,
     allDeferredRows,
     cycles,
+    overrideSettings,
   ] = await Promise.all([
     prisma.setting.findUnique({ where: { key: "activeMonth" } }),
     prisma.userProfile.findUnique({ where: { id: "me" } }),
@@ -112,6 +114,7 @@ export const getDashboardData = cache(async (monthInput?: string | null): Promis
       orderBy: { firstReferenceMonth: "asc" },
     }),
     prisma.monthlyCycle.findMany({ orderBy: { month: "desc" }, take: 6 }),
+    prisma.setting.findMany({ where: { key: { startsWith: "invoice_override_" } } }),
   ]);
 
   const activeMonth =
@@ -121,6 +124,16 @@ export const getDashboardData = cache(async (monthInput?: string | null): Promis
 
   const month = isValidMonthKey(monthInput) ? monthInput : activeMonth;
   const deferredRows = allDeferredRows.filter((tx) => tx.firstReferenceMonth > month);
+
+  const invoiceOverrides: Record<string, number> = {};
+  for (const s of overrideSettings) {
+    if (s.key.endsWith(`_${month}`)) {
+      const parts = s.key.split("_");
+      const cardId = parts[2];
+      const val = parseFloat(s.value);
+      if (cardId && !isNaN(val) && val > 0) invoiceOverrides[cardId] = val;
+    }
+  }
 
   const profile: Profile =
     profileRow ?? {
@@ -136,7 +149,7 @@ export const getDashboardData = cache(async (monthInput?: string | null): Promis
   const persons: PersonLite[] = personRows;
   const instLites = installments as unknown as InstLite[];
 
-  const summary = summarizeMonth(month, instLites, cards, persons, profile.monthlyIncome);
+  const summary = summarizeMonth(month, instLites, cards, persons, profile.monthlyIncome, invoiceOverrides);
   const projection = buildProjection(instLites, month, 12, summary.incomeBaseline);
   const insights = buildInsights(summary, projection, profile.safetyMargin);
 
@@ -193,6 +206,7 @@ export const getDashboardData = cache(async (monthInput?: string | null): Promis
     deferred,
     history,
     cardCommitments,
+    invoiceOverrides,
     rollover: null,
   };
 });
