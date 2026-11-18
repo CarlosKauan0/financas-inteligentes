@@ -9,7 +9,7 @@ export function aiConfigured(): boolean {
 async function callGemini(prompt: string): Promise<string | null> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) return null;
-  const rawModel = process.env.GEMINI_MODEL || "gemini-2.5-flash-preview-05-20";
+  const rawModel = process.env.GEMINI_MODEL || "gemini-2.5-flash";
   const model = /^[a-zA-Z0-9._-]+$/.test(rawModel) ? rawModel : "gemini-2.0-flash";
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 25_000);

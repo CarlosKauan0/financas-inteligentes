@@ -93,7 +93,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     const prompt = buildPrompt(rawText, personNames, cardNames);
 
-    const rawModel = process.env.GEMINI_MODEL || "gemini-2.5-flash-preview-05-20";
+    const rawModel = process.env.GEMINI_MODEL || "gemini-2.5-flash";
     const model = /^[a-zA-Z0-9._-]+$/.test(rawModel) ? rawModel : "gemini-2.0-flash";
 
     const controller = new AbortController();
