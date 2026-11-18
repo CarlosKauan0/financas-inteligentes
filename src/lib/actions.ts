@@ -50,6 +50,31 @@ function withParam(path: string, key: string, value: string): string {
   return `${path}${separator}${key}=${encodeURIComponent(value)}`;
 }
 
+function checkRedirect(err: unknown) {
+  if (
+    typeof err === "object" &&
+    err !== null &&
+    "digest" in err &&
+    typeof (err as { digest?: unknown }).digest === "string" &&
+    ((err as { digest: string }).digest.startsWith("NEXT_REDIRECT"))
+  ) {
+    throw err;
+  }
+}
+
+function revalidateApp() {
+  try {
+    revalidatePath("/");
+    revalidatePath("/despesas");
+    revalidatePath("/receber");
+    revalidatePath("/cartoes");
+    revalidatePath("/config");
+    revalidatePath("/inbox");
+  } catch {
+    // ignore
+  }
+}
+
 async function syncInstallments(transactionId: string, db: Prisma.TransactionClient) {
   const transaction = await db.transaction.findUnique({ where: { id: transactionId } });
   if (!transaction) return;
@@ -125,14 +150,30 @@ export async function logoutAction() {
 export async function createTransactionAction(formData: FormData) {
   const back = safePath(formData.get("redirectTo"), "/despesas");
   const description = text(formData.get("description"));
-  const amount = numberFrom(formData.get("amount"));
   if (!description) redirect(withParam(back, "erro", "informe-uma-descricao"));
-  if (amount <= 0) redirect(withParam(back, "erro", "valor-invalido"));
+
+  const amountMode = text(formData.get("amountMode"));
+  let installmentsTotal = clamp(Math.round(numberFrom(formData.get("installments"), 1)), 1, 48);
+  let amount = numberFrom(formData.get("amount"));
 
   const fallbackMonth = await getActiveMonth();
-  const month = isValidMonthKey(text(formData.get("month")))
+  let firstReferenceMonth = isValidMonthKey(text(formData.get("month")))
     ? text(formData.get("month"))
     : fallbackMonth;
+
+  if (amountMode === "installment") {
+    const installmentVal = numberFrom(formData.get("installmentAmount"), 0);
+    const currentInst = clamp(Math.round(numberFrom(formData.get("currentInstallment"), 1)), 1, installmentsTotal);
+    if (installmentVal > 0) {
+      amount = Math.round(installmentVal * installmentsTotal * 100) / 100;
+      if (currentInst > 1) {
+        firstReferenceMonth = addMonths(firstReferenceMonth, -(currentInst - 1));
+      }
+    }
+  }
+
+  if (amount <= 0) redirect(withParam(back, "erro", "valor-invalido"));
+
   const kindInput = text(formData.get("kind"));
   const kind = ["EXPENSE", "PIX_CREDIT", "INCOME"].includes(kindInput) ? kindInput : "EXPENSE";
   const personRaw = text(formData.get("personId"));
@@ -147,37 +188,44 @@ export async function createTransactionAction(formData: FormData) {
     : personId
       ? "THIRD"
       : "MINE";
-  const installmentsTotal = clamp(Math.round(numberFrom(formData.get("installments"), 1)), 1, 48);
   const splitMinePercent = clamp(numberFrom(formData.get("splitMinePercent"), 50), 0, 100);
   const deferredToNext = bool(formData.get("deferredToNext"));
   const recurring = bool(formData.get("recurring"));
-  const firstReferenceMonth = deferredToNext ? addMonths(month, 1) : month;
+  if (deferredToNext && amountMode !== "installment") {
+    firstReferenceMonth = addMonths(firstReferenceMonth, 1);
+  }
 
-  await prisma.$transaction(async (db) => {
-    const transaction = await db.transaction.create({
-      data: {
-        description,
-        kind,
-        amount,
-        purchaseDate: new Date(),
-        firstReferenceMonth,
-        installmentsTotal: kind === "INCOME" ? 1 : installmentsTotal,
-        ownership,
-        splitMinePercent,
-        cardId: kind === "INCOME" ? null : cardId,
-        personId,
-        categoryId,
-        source: "MANUAL",
-        status: "CONFIRMED",
-        recurring,
-        deferredToNext,
-        notes: text(formData.get("notes")) || null,
-      },
+  try {
+    await prisma.$transaction(async (db) => {
+      const transaction = await db.transaction.create({
+        data: {
+          description,
+          kind,
+          amount,
+          purchaseDate: new Date(),
+          firstReferenceMonth,
+          installmentsTotal: kind === "INCOME" ? 1 : installmentsTotal,
+          ownership,
+          splitMinePercent,
+          cardId: kind === "INCOME" ? null : cardId,
+          personId,
+          categoryId,
+          source: "MANUAL",
+          status: "CONFIRMED",
+          recurring,
+          deferredToNext,
+          notes: text(formData.get("notes")) || null,
+        },
+      });
+      await syncInstallments(transaction.id, db);
     });
-    await syncInstallments(transaction.id, db);
-  });
+  } catch (err) {
+    checkRedirect(err);
+    console.error("Erro ao criar transacao:", err);
+    redirect(withParam(back, "erro", "erro-ao-salvar"));
+  }
 
-  revalidatePath("/", "layout");
+  revalidateApp();
   redirect(withParam(back, "ok", "criado"));
 }
 
@@ -190,7 +238,28 @@ export async function updateTransactionAction(formData: FormData) {
   if (!transaction) redirect(withParam(back, "erro", "transacao-nao-encontrada"));
 
   const description = text(formData.get("description")) || transaction.description;
-  const amount = numberFrom(formData.get("amount"), transaction.amount);
+  const amountMode = text(formData.get("amountMode"));
+  let installmentsTotal = clamp(
+    Math.round(numberFrom(formData.get("installments"), transaction.installmentsTotal)),
+    1,
+    48,
+  );
+  let amount = numberFrom(formData.get("amount"), transaction.amount);
+  let firstReferenceMonth = isValidMonthKey(text(formData.get("month")))
+    ? text(formData.get("month"))
+    : transaction.firstReferenceMonth;
+
+  if (amountMode === "installment") {
+    const installmentVal = numberFrom(formData.get("installmentAmount"), 0);
+    const currentInst = clamp(Math.round(numberFrom(formData.get("currentInstallment"), 1)), 1, installmentsTotal);
+    if (installmentVal > 0) {
+      amount = Math.round(installmentVal * installmentsTotal * 100) / 100;
+      if (currentInst > 1) {
+        firstReferenceMonth = addMonths(firstReferenceMonth, -(currentInst - 1));
+      }
+    }
+  }
+
   if (amount <= 0) redirect(withParam(`/lancamento/${id}`, "erro", "valor-invalido"));
 
   const kindInput = text(formData.get("kind"));
@@ -199,42 +268,42 @@ export async function updateTransactionAction(formData: FormData) {
   const personId = personRaw && personRaw !== "none" ? personRaw : null;
   const cardRaw = text(formData.get("cardId"));
   const cardId = cardRaw && cardRaw !== "none" ? cardRaw : null;
+  const categoryRaw = text(formData.get("categoryId"));
+  const categoryId = categoryRaw && categoryRaw !== "none" ? categoryRaw : null;
   const ownershipInput = text(formData.get("ownership"));
   const ownership = ["MINE", "THIRD", "SPLIT"].includes(ownershipInput)
     ? ownershipInput
     : transaction.ownership;
-  const installmentsTotal = clamp(
-    Math.round(numberFrom(formData.get("installments"), transaction.installmentsTotal)),
-    1,
-    48,
-  );
-  const firstReferenceMonth = isValidMonthKey(text(formData.get("month")))
-    ? text(formData.get("month"))
-    : transaction.firstReferenceMonth;
 
-  await prisma.$transaction(async (db) => {
-    await db.transaction.update({
-      where: { id },
-      data: {
-        description,
-        amount,
-        kind,
-        firstReferenceMonth,
-        installmentsTotal: kind === "INCOME" ? 1 : installmentsTotal,
-        ownership,
-        splitMinePercent: clamp(numberFrom(formData.get("splitMinePercent"), transaction.splitMinePercent), 0, 100),
-        cardId: kind === "INCOME" ? null : cardId,
-        personId,
-        categoryId: text(formData.get("categoryId")) || null,
-        recurring: bool(formData.get("recurring")),
-        deferredToNext: bool(formData.get("deferredToNext")),
-        notes: text(formData.get("notes")) || null,
-      },
+  try {
+    await prisma.$transaction(async (db) => {
+      await db.transaction.update({
+        where: { id },
+        data: {
+          description,
+          amount,
+          kind,
+          firstReferenceMonth,
+          installmentsTotal: kind === "INCOME" ? 1 : installmentsTotal,
+          ownership,
+          splitMinePercent: clamp(numberFrom(formData.get("splitMinePercent"), transaction.splitMinePercent), 0, 100),
+          cardId: kind === "INCOME" ? null : cardId,
+          personId,
+          categoryId,
+          recurring: bool(formData.get("recurring")),
+          deferredToNext: bool(formData.get("deferredToNext")),
+          notes: text(formData.get("notes")) || null,
+        },
+      });
+      await syncInstallments(id, db);
     });
-    await syncInstallments(id, db);
-  });
+  } catch (err) {
+    checkRedirect(err);
+    console.error("Erro ao atualizar transacao:", err);
+    redirect(withParam(`/lancamento/${id}`, "erro", "erro-ao-salvar"));
+  }
 
-  revalidatePath("/", "layout");
+  revalidateApp();
   redirect(withParam(back, "ok", "atualizado"));
 }
 
@@ -275,7 +344,7 @@ export async function triageAction(formData: FormData) {
     await syncInstallments(id, db);
   });
 
-  revalidatePath("/", "layout");
+  revalidateApp();
   redirect(withParam(back, "ok", "triado"));
 }
 
@@ -288,7 +357,7 @@ export async function toggleInstallmentPaidAction(formData: FormData) {
   if (!installment) redirect(back);
 
   await prisma.installment.update({ where: { id }, data: { paid: !installment.paid } });
-  revalidatePath("/", "layout");
+  revalidateApp();
   redirect(back);
 }
 
@@ -315,7 +384,7 @@ export async function setPersonPaidAction(formData: FormData) {
     });
   }
 
-  revalidatePath("/", "layout");
+  revalidateApp();
   redirect(back);
 }
 
@@ -328,7 +397,7 @@ export async function deleteTransactionAction(formData: FormData) {
   } catch {
     redirect(withParam(back, "erro", "falha-ao-excluir"));
   }
-  revalidatePath("/", "layout");
+  revalidateApp();
   redirect(withParam(back, "ok", "excluido"));
 }
 
@@ -336,7 +405,7 @@ export async function deleteTransactionAction(formData: FormData) {
 
 export async function rolloverAction() {
   const result = await runRollover();
-  revalidatePath("/", "layout");
+  revalidateApp();
   redirect(
     `/?mes=${result.to}&virada=${result.archived}-${result.recurringCreated}`,
   );
@@ -351,7 +420,7 @@ export async function setActiveMonthAction(formData: FormData) {
     update: { value: month },
     create: { key: "activeMonth", value: month },
   });
-  revalidatePath("/", "layout");
+  revalidateApp();
   redirect(`/?mes=${month}&ok=mes-definido`);
 }
 
@@ -377,7 +446,7 @@ export async function updateProfileAction(formData: FormData) {
       whatsapp: text(formData.get("whatsapp")) || null,
     },
   });
-  revalidatePath("/", "layout");
+  revalidateApp();
   redirect("/config?ok=perfil");
 }
 
@@ -393,7 +462,7 @@ export async function createPersonAction(formData: FormData) {
       whatsapp: text(formData.get("whatsapp")) || null,
     },
   });
-  revalidatePath("/", "layout");
+  revalidateApp();
   redirect("/config?ok=pessoa");
 }
 
@@ -402,21 +471,8 @@ export async function togglePersonActiveAction(formData: FormData) {
   if (!id) redirect("/config");
   const person = await prisma.person.findUnique({ where: { id } });
   if (person) await prisma.person.update({ where: { id }, data: { active: !person.active } });
-  revalidatePath("/", "layout");
+  revalidateApp();
   redirect("/config?ok=pessoa");
-}
-
-function revalidateApp() {
-  try {
-    revalidatePath("/");
-    revalidatePath("/despesas");
-    revalidatePath("/receber");
-    revalidatePath("/cartoes");
-    revalidatePath("/config");
-    revalidatePath("/inbox");
-  } catch {
-    // ignore
-  }
 }
 
 export async function createCardAction(formData: FormData) {
@@ -501,15 +557,21 @@ export async function setCardInvoiceOverrideAction(formData: FormData) {
 
   if (!cardId || !isValidMonthKey(month)) redirect(back);
 
-  const key = `invoice_override_${cardId}_${month}`;
-  if (amount > 0) {
-    await prisma.setting.upsert({
-      where: { key },
-      update: { value: String(amount) },
-      create: { key, value: String(amount) },
-    });
-  } else {
-    await prisma.setting.deleteMany({ where: { key } });
+  try {
+    const key = `invoice_override_${cardId}_${month}`;
+    if (amount > 0) {
+      await prisma.setting.upsert({
+        where: { key },
+        update: { value: String(amount) },
+        create: { key, value: String(amount) },
+      });
+    } else {
+      await prisma.setting.deleteMany({ where: { key } });
+    }
+  } catch (err) {
+    checkRedirect(err);
+    console.error("Erro ao salvar fatura override:", err);
+    redirect(withParam(back, "erro", "erro-ao-salvar-fatura"));
   }
 
   revalidateApp();

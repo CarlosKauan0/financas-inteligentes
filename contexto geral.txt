@@ -1,0 +1,143 @@
+================================================================================
+FINANÇAS INTELIGENTES — CONTEXTO GERAL E ARQUITETURA DO PROJETO
+================================================================================
+Última atualização: Novembro de 2026
+Repositório: https://github.com/CarlosKauan0/financas-inteligentes
+Deploy Produção: https://financas-inteligentes-ten.vercel.app
+Branch principal: main
+Banco de dados: PostgreSQL (Supabase aws-0-sa-east-1 São Paulo) via Prisma ORM
+Hospedagem: Vercel (Região gru1 - São Paulo)
+APK Android: Capacitor 6 (Gradle 8.7, JDK 21, Android SDK Platform 34)
+
+--------------------------------------------------------------------------------
+1. OBJETIVO DO APLICATIVO
+--------------------------------------------------------------------------------
+O "Finanças Inteligentes" é um sistema pessoal de controle financeiro projetado para
+pessoas que dividem despesas com familiares ou amigos (partida dupla).
+Ele resolve um problema que a maioria dos apps tradicionais não atende:
+- O dono do cartão passa compras para terceiros (mãe, pai, amigos, familiares).
+- A fatura do banco vem no valor TOTAL (ex: R$ 1.206,57).
+- Mas o gasto REAL do usuário é apenas uma fração (ex: R$ 82,52).
+- O restante é reembolsável por terceiros (ex: R$ 299,99 da mãe, R$ 245,00 da Raquel).
+- O app separa automaticamente a "Minha parte" da "Parte de terceiros", calcula
+  cobranças via WhatsApp com chave Pix e projeta o saldo real futuro.
+
+--------------------------------------------------------------------------------
+2. STACK TECNOLÓGICA
+--------------------------------------------------------------------------------
+- Next.js 15 (App Router, React Server Components, Server Actions)
+- TypeScript estrito
+- Tailwind CSS com tema Dark Mode sofisticado
+- Prisma ORM 5 com pooler PgBouncer porta 6543 e directUrl porta 5432
+- Supabase PostgreSQL em São Paulo (aws-0-sa-east-1)
+- Google Gemini API (v1beta) com fallback automático em cascata:
+  gemini-2.5-flash -> gemini-1.5-flash -> gemini-1.5-pro -> parser local regex
+- Open Finance Pluggy (API v2 com paginação por cursor)
+- Capacitor para empacotar em APK Android
+
+--------------------------------------------------------------------------------
+3. MODELO DE DADOS (PRISMA SCHEMA)
+--------------------------------------------------------------------------------
+- UserProfile: dados do dono (renda mensal, margem de segurança, chave Pix, whatsapp).
+- Person: pessoas com quem divide contas ou de quem recebe (kind: THIRD, SELF, RECURRING).
+- Card: cartões de crédito (nome, emissor, limite, dia de fechamento, dia de vencimento, externalId Pluggy).
+- Category: categorias de gastos com emoji e cor (Alimentação, Saúde, Academia, Pet, etc.).
+- Transaction: compra original ou receita. Guarda valor total, titularidade (MINE, THIRD, SPLIT),
+  splitMinePercent, firstReferenceMonth (YYYY-MM), installmentsTotal, se é recorrente ou deferredToNext.
+- Installment: cada parcela materializada mês a mês (referenceMonth, number, total, amount, mineAmount, thirdAmount, paid).
+- Setting: configurações de chave-valor (ex: activeMonth, invoice_override_${cardId}_${month}).
+- MonthlyCycle: registro de virada de mês (rollover) de cada mês.
+- AuditLog: log de ações críticas e erros de integrações.
+
+--------------------------------------------------------------------------------
+4. REGRAS DE NEGÓCIO E FÓRMULAS FINANCEIRAS
+--------------------------------------------------------------------------------
+A) PARCELAS EM ANDAMENTO (MUITO IMPORTANTE):
+   - Quando o usuário anota "Celular (11 de 12): R$ 137,50", o valor R$ 137,50 é o
+     VALOR DA PARCELA MENSAL daquele mês, NÃO o valor total da compra.
+   - O valor total da transação é: totalAmount = parcela * installmentsTotal.
+   - O primeiro mês de referência da transação (firstReferenceMonth) é calculado
+     retroagindo os meses: activeMonth - (currentInstallment - 1) meses.
+   - Assim, a parcela do mês atual cai EXATAMENTE com o valor informado, e as
+     parcelas futuras caem nos meses seguintes até o total de parcelas.
+
+B) VALOR REAL FECHADO DA FATURA (INVOICE OVERRIDE):
+   - Às vezes o usuário não cadastra todos os cafezinhos ou a fatura cobra IOF/taxas.
+   - Na tela de Cartões (/cartoes) e Despesas (/despesas), o usuário pode definir
+     o "Valor real da fatura deste mês (R$)".
+   - Esse valor fica salvo em Setting como: "invoice_override_${cardId}_${month}".
+   - Se existir override, o sistema usa esse valor como faturaTotal do cartão,
+     mantém a "sua parte" intacta (soma dos seus gastos) e atribui a diferença a terceiros.
+
+C) PARTIDA DUPLA:
+   - Compra no cartão de crédito de terceiro (ownership: THIRD):
+     * Entra na fatura do cartão (sai da sua conta bancária).
+     * Entra nos "Valores a Receber" daquela pessoa.
+     * NÃO pesa no seu saldo líquido pessoal como despesa sua.
+   - Compra dividida (ownership: SPLIT):
+     * Sua parte (ex: 50%) entra na sua despesa.
+     * Parte do terceiro (ex: 50%) entra nos valores a receber dele.
+
+D) VIRADA DO MÊS (ROLLOVER):
+   - Quando o mês fecha, o rollover arquiva as parcelas concluídas,
+     replica as transações recorrentes e libera as compras marcadas como
+     "somente no próximo mês" (deferredToNext).
+
+--------------------------------------------------------------------------------
+5. HISTÓRICO DE CORREÇÕES E MELHORIAS REALIZADAS
+--------------------------------------------------------------------------------
+1. Segurança & Autenticação:
+   - Removido hardcode de senhas; comparação segura com safeEqual para evitar timing attack.
+   - Autenticação e Webhooks Pluggy protegidos com hash timing-safe.
+   - Gemini API Key movida para header 'x-goog-api-key' em vez de query param na URL.
+
+2. Performance e Latência:
+   - Vercel configurada para região gru1 (São Paulo), reduzindo latência com Supabase de 3s para <200ms.
+   - Consultas em queries.ts encapsuladas com React.cache() e paralelizadas via Promise.all.
+   - Otimizada a revalidação de Server Actions (eliminado revalidatePath("/", "layout") excessivo
+     que causava esgotamento de conexões no pooler PgBouncer e telas pretas de timeout).
+
+3. Integração Pluggy (Open Finance):
+   - Atualizado endpoint para GET /v2/transactions com paginação por cursor (parâmetro 'after' e 'next'),
+     resolvendo o erro HTTP 410 Deprecated da v1.
+   - Suporte a múltiplos itemIds separados por vírgula no painel e variável de ambiente.
+   - Isolamento de erros com try/catch individual por banco conectado.
+
+4. Importação por Texto com Inteligência Artificial:
+   - Criada a funcionalidade "🤖 Importar com IA (colar bloco de notas)".
+   - Implementado fallback automático de modelos Gemini (2.5-flash -> 1.5-flash -> 1.5-pro).
+   - Desenvolvido parser regex local de emergência para operar mesmo se a API do Google cair.
+   - Suporte inteligente para parcelas em andamento: identifica que o valor anotado é a parcela mensal
+     e posiciona a compra no mês correto sem dividir indevidamente.
+
+5. Interface e Usabilidade:
+   - Posicionamento da caixa de importação IA e do formulário manual no topo da tela de Despesas.
+   - Formulário manual simplificado: 4 campos visíveis principais, opções avançadas recolhidas.
+   - Componente SmartAmountInput (Calculador Inteligente de Parcelas):
+     * Resolve o problema de cálculo mental quando a fatura mostra o valor da parcela mensal e não o total.
+     * Permite alternar com 1 clique entre "🧾 Valor da Parcela" e "💵 Valor Total".
+     * Ao preencher "Valor da parcela (ex: R$ 137,50)", "Total de parcelas (12)" e "Parcela atual (11)",
+       o sistema calcula o valor total (R$ 1.650,00) e calcula a data de início automaticamente para que
+       a parcela 11 caia com exatidão no mês ativo e a 12 caia no próximo mês!
+   - Telas de cartões e configurações redesenhadas: cartões aparecem como cards salvos definitivos
+     com status "Ativo ✅", botões "✏️ Editar" e "🗑️ Excluir".
+   - Adicionado botão "✨ Criar 12 categorias padrão" com 1 clique direto na interface.
+   - Campo "✏️ Definir valor real do boleto/fatura" em cada cartão com inputMode="decimal" para aceitar vírgula (508,09).
+   - Títulos de itens 100% limpos via cleanDescription(): removidas repetições feias como "(Mãe)" e duplicações de parcelas.
+   - Substituído emoji feio de caixa de papelão 📦 por ícones contextuais e elegantes (💳 cartão, 💙 pix crédito, 💵 receita, 🏷️ avulso).
+   - Adicionado botão "✏️" de atalho para editar diretamente receitas e despesas em /receber e /cartoes.
+   - Corrigido bug em updateTransactionAction que causava tela preta / erro 500 quando a categoria era "Sem categoria" ("none").
+   - Eliminados TODOS os revalidatePath("/", "layout") remanescentes em favor de revalidateApp() específico, evitando travamentos.
+   - Proteção completa com try/catch e preservação de NEXT_REDIRECT em todas as Server Actions críticas.
+
+--------------------------------------------------------------------------------
+6. GUIA PARA NOVOS AGENTES / DESENVOLVEDORES
+--------------------------------------------------------------------------------
+- Para rodar checagens de tipos: cmd /c "npx tsc --noEmit" (no Windows/PowerShell)
+- Para testar build de produção: cmd /c "npx next build"
+- Para criar/ajustar migrações: cmd /c "npx prisma db push"
+- NUNCA reintroduza 'revalidatePath("/", "layout")'; use sempre 'revalidateApp()'.
+- Sempre use <input type="text" inputMode="decimal"> para moedas e formate com round2() ou numberFrom(),
+  pois <input type="number"> descarta vírgula em navegadores brasileiros.
+- Mantenha os fallbacks locais para que o app continue funcionando 100% offline ou sem chaves de IA.
+================================================================================

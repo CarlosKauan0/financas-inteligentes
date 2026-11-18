@@ -88,6 +88,18 @@ export function installmentLabel(description: string, number: number, total: num
   return total > 1 ? `${description} (${number} de ${total})` : description;
 }
 
+/** Limpa descrições removendo repetições redundantes de nome da pessoa e parcelas no título */
+export function cleanDescription(description: string, personName?: string | null): string {
+  let clean = description || "";
+  if (personName) {
+    const escaped = personName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    clean = clean.replace(new RegExp(`\\s*\\(${escaped}\\)`, "gi"), "");
+    clean = clean.replace(new RegExp(`^${escaped}\\s*[-:·]\\s*`, "gi"), "");
+  }
+  clean = clean.replace(/\s*\(\d+\s*(?:de|\/)\s*\d+\)/gi, "");
+  return clean.trim() || description;
+}
+
 export function ownershipLabel(ownership: string): string {
   if (ownership === "THIRD") return "Terceiro";
   if (ownership === "SPLIT") return "Dividido";
@@ -395,6 +407,13 @@ export function summarizeMonth(
 }
 
 function toPersonItem(inst: InstLite, isIncome: boolean): PersonItem {
+  const defaultEmoji = isIncome
+    ? "💵"
+    : inst.transaction.kind === "PIX_CREDIT"
+    ? "💙"
+    : inst.transaction.card
+    ? "💳"
+    : "🏷️";
   return {
     installmentId: inst.id,
     transactionId: inst.transactionId,
@@ -407,7 +426,10 @@ function toPersonItem(inst: InstLite, isIncome: boolean): PersonItem {
     isIncome,
     cardName: inst.transaction.card?.name ?? null,
     cardEmoji: inst.transaction.card?.emoji ?? null,
-    categoryEmoji: inst.transaction.category?.emoji ?? (isIncome ? "💵" : "📦"),
+    categoryEmoji:
+      inst.transaction.category?.emoji && inst.transaction.category.emoji !== "📦"
+        ? inst.transaction.category.emoji
+        : defaultEmoji,
     recurring: inst.transaction.recurring,
   };
 }

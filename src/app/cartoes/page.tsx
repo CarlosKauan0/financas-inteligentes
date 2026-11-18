@@ -3,7 +3,7 @@ import AppShell from "@/components/AppShell";
 import { MonthNav } from "@/components/MonthNav";
 import { SubmitButton } from "@/components/forms";
 import { Badge, Legend, Progress, SectionTitle, Stat } from "@/components/ui";
-import { brl, installmentLabel, pct } from "@/lib/finance";
+import { brl, cleanDescription, installmentLabel, pct } from "@/lib/finance";
 import { addMonths, monthLabel } from "@/lib/months";
 import { getDashboardData } from "@/lib/queries";
 import { setCardInvoiceOverrideAction } from "@/lib/actions";
@@ -14,7 +14,7 @@ export const metadata = { title: "Cartões" };
 export default async function CartoesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ mes?: string; ok?: string }>;
+  searchParams: Promise<{ mes?: string; ok?: string; erro?: string }>;
 }) {
   const params = await searchParams;
   const data = await getDashboardData(params.mes);
@@ -47,6 +47,13 @@ export default async function CartoesPage({
           <div className="rounded-2xl border border-mint/20 bg-mint/[0.07] px-4 py-2.5 text-[11px] text-mint flex items-center gap-2">
             <span>✅</span>
             <span>Valor total da fatura atualizado com sucesso!</span>
+          </div>
+        )}
+
+        {params.erro && (
+          <div className="rounded-2xl border border-coral/25 bg-coral/10 px-4 py-2.5 text-[11px] text-coral flex items-center gap-2">
+            <span>⚠️</span>
+            <span>Não foi possível salvar a fatura: {params.erro.replaceAll("-", " ")}.</span>
           </div>
         )}
 
@@ -113,9 +120,9 @@ export default async function CartoesPage({
                         <span className="absolute left-2.5 top-1.5 text-xs text-slate-500">R$</span>
                         <input
                           name="amount"
-                          type="number"
-                          step="0.01"
-                          defaultValue={total || ""}
+                          type="text"
+                          inputMode="decimal"
+                          defaultValue={total ? total.toFixed(2).replace(".", ",") : ""}
                           placeholder="0,00"
                           className="input py-1 pl-8 pr-2 text-xs w-36 text-right font-mono"
                         />
@@ -171,10 +178,15 @@ export default async function CartoesPage({
                               className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 transition hover:bg-white/5"
                             >
                               <span className="flex min-w-0 items-center gap-2">
-                                <span className="text-[11px]">{item.transaction.category?.emoji ?? "•"}</span>
+                                <span className="text-[11px]">{item.transaction.category?.emoji && item.transaction.category.emoji !== "📦" ? item.transaction.category.emoji : "💳"}</span>
                                 <span className="truncate text-[11px] text-slate-300">
-                                  {installmentLabel(item.transaction.description, item.number, item.total)}
+                                  {cleanDescription(item.transaction.description)}
                                 </span>
+                                {item.total > 1 && (
+                                  <span className="text-[10px] text-slate-500 font-mono shrink-0">
+                                    ({item.number}/{item.total})
+                                  </span>
+                                )}
                               </span>
                               <span className="tnum shrink-0 text-[11px] font-semibold text-slate-200">
                                 {brl(item.mineAmount)}
@@ -198,23 +210,31 @@ export default async function CartoesPage({
                           cardData.thirdItems.map((item) => (
                             <div
                               key={item.id}
-                              className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5"
+                              className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 transition hover:bg-white/5"
                             >
                               <span className="flex min-w-0 items-center gap-2">
                                 <span className="text-[11px]">{item.transaction.person?.emoji ?? "👤"}</span>
                                 <span className="min-w-0">
                                   <span className="block truncate text-[11px] text-slate-300">
-                                    {item.transaction.person?.name} ·{" "}
-                                    {installmentLabel(item.transaction.description, item.number, item.total)}
+                                    {item.transaction.person?.name} · {cleanDescription(item.transaction.description, item.transaction.person?.name)}
                                   </span>
                                   <span className="text-[9px] text-slate-500">
-                                    {item.paid ? "✅ pago" : "⏳ pendente"}
+                                    {item.total > 1 ? `parcela ${item.number} de ${item.total} · ` : ""}{item.paid ? "✅ pago" : "⏳ pendente"}
                                   </span>
                                 </span>
                               </span>
-                              <span className={`tnum text-[11px] font-semibold ${item.paid ? "text-slate-500" : "text-slate-200"}`}>
-                                {brl(item.thirdAmount)}
-                              </span>
+                              <div className="shrink-0 flex items-center gap-2">
+                                <span className={`tnum text-[11px] font-semibold ${item.paid ? "text-slate-500" : "text-slate-200"}`}>
+                                  {brl(item.thirdAmount)}
+                                </span>
+                                <Link
+                                  href={`/lancamento/${item.transactionId}?voltar=${encodeURIComponent(`/cartoes?mes=${data.month}`)}`}
+                                  className="p-1 text-slate-500 hover:text-slate-200 transition text-[11px]"
+                                  title="Editar lançamento"
+                                >
+                                  ✏️
+                                </Link>
+                              </div>
                             </div>
                           ))
                         )}

@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import AppShell from "@/components/AppShell";
 import { SubmitButton } from "@/components/forms";
 import { Badge, SectionTitle } from "@/components/ui";
-import { brl } from "@/lib/finance";
+import { SmartAmountInput } from "@/components/SmartAmountInput";
+import { brl, cleanDescription } from "@/lib/finance";
 import { monthLabel } from "@/lib/months";
 import { getCards, getCategories, getPersons, getTransactionById } from "@/lib/queries";
 import { deleteTransactionAction, updateTransactionAction } from "@/lib/actions";
@@ -84,12 +85,22 @@ export default async function TransactionPage({
           <input type="hidden" name="redirectTo" value={back} />
           <label className="sm:col-span-2">
             <span className="label">Descrição</span>
-            <input name="description" defaultValue={transaction.description} className="input" required />
+            <input
+              name="description"
+              defaultValue={cleanDescription(transaction.description, transaction.person?.name)}
+              className="input"
+              required
+            />
           </label>
-          <label>
-            <span className="label">Valor total (R$)</span>
-            <input name="amount" type="number" step="0.01" min={0.01} defaultValue={transaction.amount} className="input" required />
-          </label>
+
+          <div className="sm:col-span-2">
+            <SmartAmountInput
+              currentMonth={transaction.firstReferenceMonth}
+              initialAmount={transaction.amount}
+              initialInstallments={transaction.installmentsTotal}
+            />
+          </div>
+
           <label>
             <span className="label">Tipo</span>
             <select name="kind" defaultValue={transaction.kind} className="select">
@@ -97,14 +108,6 @@ export default async function TransactionPage({
               <option value="PIX_CREDIT">Pix no crédito</option>
               <option value="INCOME">Receita</option>
             </select>
-          </label>
-          <label>
-            <span className="label">Mês da 1ª parcela</span>
-            <input type="month" name="month" defaultValue={transaction.firstReferenceMonth} className="input" />
-          </label>
-          <label>
-            <span className="label">Parcelas</span>
-            <input name="installments" type="number" min={1} max={48} defaultValue={transaction.installmentsTotal} className="input" />
           </label>
           <label>
             <span className="label">Cartão</span>

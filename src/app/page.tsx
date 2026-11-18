@@ -398,7 +398,7 @@ export default async function DashboardPage({
                 summary.avulsos.map((item) => (
                   <div key={item.id} className="flex items-center justify-between gap-2 px-4 py-2.5">
                     <span className="flex min-w-0 items-center gap-2">
-                      <span className="text-xs">{item.transaction.category?.emoji ?? "📦"}</span>
+                      <span className="text-xs">{item.transaction.category?.emoji && item.transaction.category.emoji !== "📦" ? item.transaction.category.emoji : "🏷️"}</span>
                       <span className="min-w-0">
                         <span className="block truncate text-[12px] text-slate-300">
                           {installmentLabel(item.transaction.description, item.number, item.total)}

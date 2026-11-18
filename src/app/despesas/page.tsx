@@ -4,7 +4,8 @@ import { MonthNav } from "@/components/MonthNav";
 import { SubmitButton } from "@/components/forms";
 import { Badge, EmptyState, Progress, SectionTitle, Stat } from "@/components/ui";
 import { AiTextImport } from "@/components/AiTextImport";
-import { brl, installmentLabel } from "@/lib/finance";
+import { SmartAmountInput } from "@/components/SmartAmountInput";
+import { brl, cleanDescription, installmentLabel } from "@/lib/finance";
 import { addMonths, monthLabel } from "@/lib/months";
 import { getCategories, getDashboardData } from "@/lib/queries";
 import { createTransactionAction, rolloverAction } from "@/lib/actions";
@@ -94,17 +95,8 @@ export default async function DespesasPage({
                   <input name="description" required placeholder="Ex.: Fralda, Pix no crédito, Academia..." className="input" />
                 </label>
 
-                {/* Linha 2: Valor + Parcelas */}
-                <div className="grid grid-cols-2 gap-3">
-                  <label>
-                    <span className="label">Valor (R$)</span>
-                    <input name="amount" required inputMode="decimal" placeholder="120,77" className="input" />
-                  </label>
-                  <label>
-                    <span className="label">Parcelas</span>
-                    <input name="installments" type="number" min={1} max={48} defaultValue={1} className="input" />
-                  </label>
-                </div>
+                {/* Linha 2: Valor + Parcelas inteligente (calcula automático) */}
+                <SmartAmountInput currentMonth={data.month} />
 
                 {/* Linha 3: Cartão + Tipo */}
                 <div className="grid grid-cols-2 gap-3">
@@ -238,10 +230,15 @@ export default async function DespesasPage({
                   className="flex items-center justify-between gap-2 px-4 py-3 transition hover:bg-white/[0.02]"
                 >
                   <span className="flex min-w-0 items-center gap-2.5">
-                    <span className="text-sm">{item.transaction.category?.emoji ?? "📦"}</span>
+                    <span className="text-sm">{item.transaction.category?.emoji && item.transaction.category.emoji !== "📦" ? item.transaction.category.emoji : "🏷️"}</span>
                     <span className="min-w-0">
                       <span className="block truncate text-[12px] text-slate-200">
-                        {installmentLabel(item.transaction.description, item.number, item.total)}
+                        {cleanDescription(item.transaction.description)}
+                        {item.total > 1 && (
+                          <span className="text-[10px] text-slate-500 font-mono ml-1.5">
+                            ({item.number}/{item.total})
+                          </span>
+                        )}
                       </span>
                       <span className="text-[9px] text-slate-500">
                         {item.transaction.person

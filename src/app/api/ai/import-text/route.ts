@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { cleanDescription } from "@/lib/finance";
 import type { ParsedEntry } from "@/lib/import-types";
 
 export type { ParsedEntry };
@@ -30,6 +31,8 @@ REGRAS:
 11. personName deve ser exatamente o nome da pessoa (ex: "JUNIOR", "MÃE", "Raquel", "MICHELY").
 12. Ignore linhas de total (ex: ⭐ TOTAL, RESUMO DO MÊS, SALDO).
 13. Se estiver marcado como "(PAGO)", pode incluir nas notes "[JÁ PAGO]".
+14. NUNCA inclua o nome da pessoa em parênteses no campo description (ex: coloque "Celular", e NUNCA "Celular (Mãe)"). O nome da pessoa vai EXCLUSIVAMENTE no campo "personName".
+15. NUNCA inclua a numeração de parcelas no campo description (ex: coloque "Honda", e NUNCA "Honda (9 de 10)"). A numeração de parcelas vai EXCLUSIVAMENTE em installmentNumber e installmentsTotal.
 
 Responda APENAS com um array JSON válido, sem markdown, sem código extra:
 [
@@ -116,8 +119,8 @@ function parseLocally(text: string): ParsedEntry[] {
         const installmentNumber = instMatch ? parseInt(instMatch[1], 10) : undefined;
         const installmentsTotal = instMatch ? parseInt(instMatch[2], 10) : 1;
 
-        // Limpa a descrição removendo o indicador de parcela
-        const cleanDesc = rawDesc.replace(/\(\d+\s*de\s*\d+\)/g, "").trim();
+        // Limpa a descrição removendo o indicador de parcela e nome da pessoa
+        const cleanDesc = cleanDescription(rawDesc, currentPerson);
 
         const isPix = /pix/i.test(cleanDesc);
         const isIncome = /pens[ãa]o|sal[áa]rio|receita/i.test(cleanDesc);

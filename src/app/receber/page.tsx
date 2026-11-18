@@ -7,6 +7,7 @@ import { AiTextImport } from "@/components/AiTextImport";
 import {
   brl,
   buildChargeMessage,
+  cleanDescription,
   installmentLabel,
   pct,
   type PersonReceivable,
@@ -111,28 +112,45 @@ function PersonCard({
                   item.paid ? "text-slate-500 line-through" : "text-slate-200"
                 }`}
               >
-                <span>{item.categoryEmoji}</span>
-                <span className="truncate">
-                  {installmentLabel(item.description, item.number, item.total)}
+                <span>
+                  {item.categoryEmoji && item.categoryEmoji !== "📦"
+                    ? item.categoryEmoji
+                    : item.kind === "PIX_CREDIT"
+                    ? "💙"
+                    : item.isIncome
+                    ? "💵"
+                    : "💳"}
+                </span>
+                <span className="truncate font-semibold">
+                  {cleanDescription(item.description, person.person.name)}
                 </span>
                 {item.isIncome && <Badge tone="sun">fixa</Badge>}
                 {item.kind === "PIX_CREDIT" && <Badge tone="lilac">Pix crédito</Badge>}
               </p>
-              <p className="mt-0.5 text-[9px] text-slate-500">
+              <p className="mt-0.5 text-[10px] text-slate-400">
                 {item.isIncome ? "Receita recorrente" : item.cardName ? `Cartão ${item.cardName}` : "Avulso"}
                 {item.total > 1 ? ` · parcela ${item.number} de ${item.total}` : ""}
-                {item.paid ? " · recebido" : ""}
+                {item.paid ? " · recebido ✅" : ""}
               </p>
             </div>
-            <div className="shrink-0 text-right">
-              <p
-                className={`tnum text-[13px] font-bold ${
-                  item.paid ? "text-slate-500" : item.isIncome ? "text-sun" : "text-slate-100"
-                }`}
+            <div className="shrink-0 flex items-center gap-2">
+              <div className="text-right">
+                <p
+                  className={`tnum text-[13px] font-bold ${
+                    item.paid ? "text-slate-500" : item.isIncome ? "text-sun" : "text-slate-100"
+                  }`}
+                >
+                  {brl(item.amount)}
+                </p>
+                {item.paid && <p className="text-[8px] font-semibold text-mint">PAGO</p>}
+              </div>
+              <Link
+                href={`/lancamento/${item.transactionId}?voltar=${encodeURIComponent(redirectTo)}`}
+                className="p-1 text-slate-500 hover:text-slate-200 transition text-[11px]"
+                title="Editar lançamento"
               >
-                {brl(item.amount)}
-              </p>
-              {item.paid && <p className="text-[8px] font-semibold text-mint">PAGO</p>}
+                ✏️
+              </Link>
             </div>
           </form>
         ))}

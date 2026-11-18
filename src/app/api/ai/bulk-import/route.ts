@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { buildPlan } from "@/lib/finance";
+import { buildPlan, cleanDescription } from "@/lib/finance";
 import { addMonths, currentMonthKey, isValidMonthKey } from "@/lib/months";
 import type { ParsedEntry } from "../import-text/route";
 
@@ -111,9 +111,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
         const splitMinePercent = Math.min(100, Math.max(0, entry.splitMinePercent ?? 100));
 
+        const cleanDesc = cleanDescription(entry.description, entry.personName);
+
         const transaction = await prisma.transaction.create({
           data: {
-            description: entry.description.slice(0, 180),
+            description: (cleanDesc || entry.description).slice(0, 180),
             kind,
             amount: totalAmount,
             purchaseDate: new Date(),
