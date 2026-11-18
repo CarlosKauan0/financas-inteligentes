@@ -101,15 +101,17 @@ async function listAccounts(itemId: string): Promise<PluggyAccount[]> {
 
 async function listTransactions(accountId: string, from: string): Promise<PluggyTransaction[]> {
   const all: PluggyTransaction[] = [];
-  let page = 1;
-  for (let guard = 0; guard < 10; guard += 1) {
-    const payload = await pluggyFetch<{ results?: PluggyTransaction[]; totalPages?: number }>(
-      `/transactions?accountId=${encodeURIComponent(accountId)}&from=${from}&pageSize=500&page=${page}`,
+  let cursor: string | null = null;
+  for (let guard = 0; guard < 20; guard += 1) {
+    const params = new URLSearchParams({ accountId, pageSize: "500", from });
+    if (cursor) params.set("after", cursor);
+    const payload = await pluggyFetch<{ results?: PluggyTransaction[]; next?: string | null }>(
+      `/v2/transactions?${params.toString()}`,
     );
     const results = payload.results ?? [];
     all.push(...results);
-    if (results.length === 0 || page >= (payload.totalPages ?? 1)) break;
-    page += 1;
+    cursor = payload.next ?? null;
+    if (!cursor || results.length === 0) break;
   }
   return all;
 }
@@ -239,23 +241,33 @@ export async function syncPluggyItem(itemId: string): Promise<PluggySyncResult> 
   let accountsTotal = 0;
 
   for (const currentId of itemIds) {
-    const accounts = await listAccounts(currentId);
-    accountsTotal += accounts.length;
+    try {
+      const accounts = await listAccounts(currentId);
+      accountsTotal += accounts.length;
 
-    for (const account of accounts) {
-      const cardId = await resolveCard(account);
-      if (cardId) cards += 1;
-      const transactions = await listTransactions(account.id, from);
-      for (const tx of transactions) {
-        const imported = await importTransaction(
-          tx,
-          cardId,
-          categoryMap,
-          account.type === "CREDIT_CARD",
-        );
-        if (imported) created += 1;
-        else skipped += 1;
+      for (const account of accounts) {
+        const cardId = await resolveCard(account);
+        if (cardId) cards += 1;
+        const transactions = await listTransactions(account.id, from);
+        for (const tx of transactions) {
+          const imported = await importTransaction(
+            tx,
+            cardId,
+            categoryMap,
+            account.type === "CREDIT_CARD",
+          );
+          if (imported) created += 1;
+          else skipped += 1;
+        }
       }
+    } catch (error) {
+      console.error(`[Pluggy] Falha ao sincronizar item ${currentId}:`, error);
+      await prisma.auditLog.create({
+        data: {
+          action: "PLUGGY_SYNC_ERROR",
+          detail: `item ${currentId} falhou: ${error instanceof Error ? error.message : String(error)}`,
+        },
+      });
     }
   }
 
