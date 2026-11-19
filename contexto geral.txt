@@ -62,12 +62,15 @@ A) PARCELAS EM ANDAMENTO (MUITO IMPORTANTE):
      parcelas futuras caem nos meses seguintes até o total de parcelas.
 
 B) VALOR REAL FECHADO DA FATURA (INVOICE OVERRIDE):
-   - Às vezes o usuário não cadastra todos os cafezinhos ou a fatura cobra IOF/taxas.
-   - Na tela de Cartões (/cartoes) e Despesas (/despesas), o usuário pode definir
-     o "Valor real da fatura deste mês (R$)".
-   - Esse valor fica salvo em Setting como: "invoice_override_${cardId}_${month}".
-   - Se existir override, o sistema usa esse valor como faturaTotal do cartão,
-     mantém a "sua parte" intacta (soma dos seus gastos) e atribui a diferença a terceiros.
+   - Por padrão, a fatura de cada cartão é SEMPRE a soma matemática exata dos itens
+     registrados no app (seus gastos + cobranças de terceiros naquele cartão).
+   - Se a fatura do banco fechar com IOF, juros ou compras não cadastradas, o usuário
+     pode definir o valor real em /cartoes.
+   - Esse valor fica salvo em Setting como "invoice_override_${cardId}_${month}".
+   - Quando um override está ativo, a interface exibe um aviso "Ajuste manual" e oferece
+     um botão direto para "Restaurar soma real dos lançamentos" a qualquer momento.
+   - NUNCA injete overrides automaticamente via scripts ou IA: o padrão deve ser sempre
+     a soma fiel e auditável de cada lançamento da tela.
 
 C) PARTIDA DUPLA:
    - Compra no cartão de crédito de terceiro (ownership: THIRD):

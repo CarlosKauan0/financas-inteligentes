@@ -342,9 +342,7 @@ export function summarizeMonth(
       if (entry && overrideTotal > 0) {
         const diff = round2(overrideTotal - entry.total);
         entry.total = overrideTotal;
-        entry.third = Math.max(0, round2(overrideTotal - entry.mine));
         faturaTotal = round2(faturaTotal + diff);
-        terceirosCartoes = round2(terceirosCartoes + diff);
       }
     }
   }

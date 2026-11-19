@@ -70,6 +70,8 @@ export default async function CartoesPage({
             const total = cardData?.total ?? 0;
             const mine = cardData?.mine ?? 0;
             const third = cardData?.third ?? 0;
+            const itemsTotal = Math.round((mine + third) * 100) / 100;
+            const hasOverride = Boolean(data.invoiceOverrides[card.id]);
             const commit = data.cardCommitments[card.id];
             const usedLimit = total + (commit?.future ?? 0);
             const limit = card.limitAmount ?? 0;
@@ -83,6 +85,9 @@ export default async function CartoesPage({
                       <h2 className="flex items-center gap-2 text-base font-bold text-slate-50">
                         <span>{card.emoji}</span>
                         {card.name}
+                        {hasOverride && (
+                          <Badge tone="sun">Ajuste manual</Badge>
+                        )}
                         {limit > 0 && (
                           <Badge tone={limitPct > 80 ? "coral" : limitPct > 60 ? "sun" : "mint"}>
                             {limitPct.toFixed(0)}% do limite
@@ -97,6 +102,9 @@ export default async function CartoesPage({
                       <div>
                         <p className="stat-label">Total fatura</p>
                         <p className="tnum text-lg font-extrabold text-slate-50">{brl(total)}</p>
+                        {hasOverride && (
+                          <p className="text-[9px] text-sun">soma real: {brl(itemsTotal)}</p>
+                        )}
                       </div>
                       <div>
                         <p className="stat-label text-mint/80">Sua parte</p>
@@ -109,28 +117,45 @@ export default async function CartoesPage({
                   <details className="mt-2 rounded-lg border border-white/5 bg-white/[0.015] px-3 py-2 text-right">
                     <summary className="text-[11px] text-slate-400 hover:text-mint cursor-pointer list-none select-none inline-flex items-center gap-1.5">
                       <span>✏️</span>
-                      <span>Definir valor real do boleto/fatura ({monthLabel(data.month)})</span>
+                      <span>
+                        {hasOverride
+                          ? `Fatura com ajuste manual (${brl(total)}) · soma dos lançamentos: ${brl(itemsTotal)}`
+                          : `Definir valor real do boleto/fatura (${monthLabel(data.month)})`}
+                      </span>
                     </summary>
-                    <form action={setCardInvoiceOverrideAction} className="mt-2.5 flex flex-wrap items-center justify-end gap-2">
-                      <input type="hidden" name="cardId" value={card.id} />
-                      <input type="hidden" name="month" value={data.month} />
-                      <input type="hidden" name="redirectTo" value={`/cartoes?mes=${data.month}`} />
-                      <span className="text-[10px] text-slate-400">Total fechado no app do banco:</span>
-                      <div className="relative">
-                        <span className="absolute left-2.5 top-1.5 text-xs text-slate-500">R$</span>
-                        <input
-                          name="amount"
-                          type="text"
-                          inputMode="decimal"
-                          defaultValue={total ? total.toFixed(2).replace(".", ",") : ""}
-                          placeholder="0,00"
-                          className="input py-1 pl-8 pr-2 text-xs w-36 text-right font-mono"
-                        />
-                      </div>
-                      <SubmitButton className="btn-primary btn-xs" pendingLabel="Salvando...">
-                        Salvar fatura real
-                      </SubmitButton>
-                    </form>
+                    <div className="mt-2.5 flex flex-wrap items-center justify-end gap-2">
+                      <form action={setCardInvoiceOverrideAction} className="flex flex-wrap items-center gap-2">
+                        <input type="hidden" name="cardId" value={card.id} />
+                        <input type="hidden" name="month" value={data.month} />
+                        <input type="hidden" name="redirectTo" value={`/cartoes?mes=${data.month}`} />
+                        <span className="text-[10px] text-slate-400">Total fechado no app do banco:</span>
+                        <div className="relative">
+                          <span className="absolute left-2.5 top-1.5 text-xs text-slate-500">R$</span>
+                          <input
+                            name="amount"
+                            type="text"
+                            inputMode="decimal"
+                            defaultValue={hasOverride ? total.toFixed(2).replace(".", ",") : ""}
+                            placeholder={itemsTotal.toFixed(2).replace(".", ",")}
+                            className="input py-1 pl-8 pr-2 text-xs w-36 text-right font-mono"
+                          />
+                        </div>
+                        <SubmitButton className="btn-primary btn-xs" pendingLabel="Salvando...">
+                          Salvar fatura real
+                        </SubmitButton>
+                      </form>
+                      {hasOverride && (
+                        <form action={setCardInvoiceOverrideAction}>
+                          <input type="hidden" name="cardId" value={card.id} />
+                          <input type="hidden" name="month" value={data.month} />
+                          <input type="hidden" name="amount" value="0" />
+                          <input type="hidden" name="redirectTo" value={`/cartoes?mes=${data.month}`} />
+                          <SubmitButton className="btn-ghost btn-xs text-coral hover:text-coral/80" pendingLabel="...">
+                            Restaurar soma ({brl(itemsTotal)})
+                          </SubmitButton>
+                        </form>
+                      )}
+                    </div>
                   </details>
 
                   <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
