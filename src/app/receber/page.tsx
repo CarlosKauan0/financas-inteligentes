@@ -111,115 +111,125 @@ function MyShareCard({
         </div>
       </div>
 
-      <div className="divide-y divide-[rgb(var(--c-border)/0.07)] border-t border-[rgb(var(--c-border)/0.07)]">
-        {groups.length === 0 ? (
-          <p className="px-4 py-4 text-xs text-[rgb(var(--c-ink-subtle))]">
-            Você não tem gastos registrados para si neste mês.
-          </p>
-        ) : (
-          groups.map((group) => {
-            if (group.items.length === 1) {
-              const inst = group.items[0];
-              const isSplit = inst.thirdAmount > 0;
-              return (
-                <div
-                  key={group.key}
-                  className="flex items-center justify-between gap-3 px-4 py-2.5 transition hover:bg-[rgb(var(--c-border)/0.03)]"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-[rgb(var(--c-ink))]">
-                      <span className="truncate font-medium">{group.label}</span>
-                      {isSplit && (
-                        <Badge tone="lilac">
-                          Split {inst.transaction.splitMinePercent}% seu /{" "}
-                          {100 - inst.transaction.splitMinePercent}%{" "}
-                          {inst.transaction.person?.name ?? "terceiro"}
-                        </Badge>
-                      )}
-                      {inst.transaction.kind === "PIX_CREDIT" && (
-                        <Badge tone="lilac">Pix crédito</Badge>
-                      )}
-                    </p>
-                    <p className="mt-0.5 font-mono text-[10px] text-[rgb(var(--c-ink-subtle))]">
-                      {inst.transaction.card?.name
-                        ? `Cartão ${inst.transaction.card.name}`
-                        : "Avulso"}
-                      {inst.total > 1 ? ` · parcela ${inst.number}/${inst.total}` : ""}
-                      {isSplit ? ` · total ${brl(inst.amount)}` : ""}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2.5">
-                    <p className="tnum font-mono text-[13px] font-semibold text-[rgb(var(--c-accent))]">
-                      {brl(inst.mineAmount)}
-                    </p>
-                    <Link
-                      href={`/lancamento/${inst.transactionId}?voltar=${encodeURIComponent(redirectTo)}`}
-                      className="font-mono text-[10px] text-[rgb(var(--c-ink-subtle))] transition hover:text-[rgb(var(--c-ink))]"
-                      title="Editar lançamento"
-                    >
-                      Editar
-                    </Link>
-                  </div>
-                </div>
-              );
-            }
+      <details className="details-box border-t border-[rgb(var(--c-border)/0.07)]">
+        <summary className="flex items-center justify-between bg-[rgb(var(--c-surface-inset)/0.35)] px-4 py-2.5 text-xs font-medium text-[rgb(var(--c-ink-muted))] transition hover:bg-[rgb(var(--c-border)/0.04)] hover:text-[rgb(var(--c-ink))]">
+          <span>
+            Ver todos os gastos ({groups.length}
+            {groups.length !== items.length ? ` unificados · ${items.length} lançamentos` : " item(ns)"})
+          </span>
+          <IconChevronDown size={15} className="chevron transition-transform" />
+        </summary>
 
-            // Grupo unificado (2+ compras iguais no mês)
-            const cardsSummary = Array.from(group.cardNames).join(", ");
-            return (
-              <details key={group.key} className="details-box">
-                <summary className="flex items-center justify-between gap-3 px-4 py-2.5 transition hover:bg-[rgb(var(--c-border)/0.03)]">
-                  <div className="min-w-0 flex-1">
-                    <p className="flex flex-wrap items-center gap-2 text-[12.5px] text-[rgb(var(--c-ink))]">
-                      <span className="truncate font-semibold">{group.label}</span>
-                      <Badge tone="mint">{group.items.length}×</Badge>
-                    </p>
-                    <p className="mt-0.5 font-mono text-[10px] text-[rgb(var(--c-ink-subtle))]">
-                      {group.items.length} compras unificadas · {cardsSummary}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <p className="tnum font-mono text-[13px] font-semibold text-[rgb(var(--c-accent))]">
-                      {brl(group.totalMine)}
-                    </p>
-                    <IconChevronDown
-                      size={14}
-                      className="chevron text-[rgb(var(--c-ink-subtle))] transition-transform"
-                    />
-                  </div>
-                </summary>
-
-                <div className="divide-y divide-[rgb(var(--c-border)/0.05)] border-t border-[rgb(var(--c-border)/0.06)] bg-[rgb(var(--c-surface-inset)/0.4)] px-4 py-1">
-                  {group.items.map((inst) => (
-                    <div
-                      key={inst.id}
-                      className="flex items-center justify-between gap-2 py-2 text-xs"
-                    >
-                      <span className="min-w-0 truncate font-mono text-[10.5px] text-[rgb(var(--c-ink-muted))]">
+        <div className="divide-y divide-[rgb(var(--c-border)/0.07)] border-t border-[rgb(var(--c-border)/0.07)]">
+          {groups.length === 0 ? (
+            <p className="px-4 py-4 text-xs text-[rgb(var(--c-ink-subtle))]">
+              Você não tem gastos registrados para si neste mês.
+            </p>
+          ) : (
+            groups.map((group) => {
+              if (group.items.length === 1) {
+                const inst = group.items[0];
+                const isSplit = inst.thirdAmount > 0;
+                return (
+                  <div
+                    key={group.key}
+                    className="flex items-center justify-between gap-3 px-4 py-2.5 transition hover:bg-[rgb(var(--c-border)/0.03)]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-[rgb(var(--c-ink))]">
+                        <span className="truncate font-medium">{group.label}</span>
+                        {isSplit && (
+                          <Badge tone="lilac">
+                            Split {inst.transaction.splitMinePercent}% seu /{" "}
+                            {100 - inst.transaction.splitMinePercent}%{" "}
+                            {inst.transaction.person?.name ?? "terceiro"}
+                          </Badge>
+                        )}
+                        {inst.transaction.kind === "PIX_CREDIT" && (
+                          <Badge tone="lilac">Pix crédito</Badge>
+                        )}
+                      </p>
+                      <p className="mt-0.5 font-mono text-[10px] text-[rgb(var(--c-ink-subtle))]">
                         {inst.transaction.card?.name
                           ? `Cartão ${inst.transaction.card.name}`
                           : "Avulso"}
                         {inst.total > 1 ? ` · parcela ${inst.number}/${inst.total}` : ""}
-                      </span>
-                      <div className="flex shrink-0 items-center gap-3">
-                        <span className="tnum font-mono text-xs font-medium text-[rgb(var(--c-ink))]">
-                          {brl(inst.mineAmount)}
-                        </span>
-                        <Link
-                          href={`/lancamento/${inst.transactionId}?voltar=${encodeURIComponent(redirectTo)}`}
-                          className="font-mono text-[10px] text-[rgb(var(--c-accent))] hover:underline"
-                        >
-                          Editar
-                        </Link>
-                      </div>
+                        {isSplit ? ` · total ${brl(inst.amount)}` : ""}
+                      </p>
                     </div>
-                  ))}
-                </div>
-              </details>
-            );
-          })
-        )}
-      </div>
+                    <div className="flex shrink-0 items-center gap-2.5">
+                      <p className="tnum font-mono text-[13px] font-semibold text-[rgb(var(--c-accent))]">
+                        {brl(inst.mineAmount)}
+                      </p>
+                      <Link
+                        href={`/lancamento/${inst.transactionId}?voltar=${encodeURIComponent(redirectTo)}`}
+                        className="font-mono text-[10px] text-[rgb(var(--c-ink-subtle))] transition hover:text-[rgb(var(--c-ink))]"
+                        title="Editar lançamento"
+                      >
+                        Editar
+                      </Link>
+                    </div>
+                  </div>
+                );
+              }
+
+              // Grupo unificado (2+ compras iguais no mês)
+              const cardsSummary = Array.from(group.cardNames).join(", ");
+              return (
+                <details key={group.key} className="details-box">
+                  <summary className="flex items-center justify-between gap-3 px-4 py-2.5 transition hover:bg-[rgb(var(--c-border)/0.03)]">
+                    <div className="min-w-0 flex-1">
+                      <p className="flex flex-wrap items-center gap-2 text-[12.5px] text-[rgb(var(--c-ink))]">
+                        <span className="truncate font-semibold">{group.label}</span>
+                        <Badge tone="mint">{group.items.length}×</Badge>
+                      </p>
+                      <p className="mt-0.5 font-mono text-[10px] text-[rgb(var(--c-ink-subtle))]">
+                        {group.items.length} compras unificadas · {cardsSummary}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <p className="tnum font-mono text-[13px] font-semibold text-[rgb(var(--c-accent))]">
+                        {brl(group.totalMine)}
+                      </p>
+                      <IconChevronDown
+                        size={14}
+                        className="chevron text-[rgb(var(--c-ink-subtle))] transition-transform"
+                      />
+                    </div>
+                  </summary>
+
+                  <div className="divide-y divide-[rgb(var(--c-border)/0.05)] border-t border-[rgb(var(--c-border)/0.06)] bg-[rgb(var(--c-surface-inset)/0.4)] px-4 py-1">
+                    {group.items.map((inst) => (
+                      <div
+                        key={inst.id}
+                        className="flex items-center justify-between gap-2 py-2 text-xs"
+                      >
+                        <span className="min-w-0 truncate font-mono text-[10.5px] text-[rgb(var(--c-ink-muted))]">
+                          {inst.transaction.card?.name
+                            ? `Cartão ${inst.transaction.card.name}`
+                            : "Avulso"}
+                          {inst.total > 1 ? ` · parcela ${inst.number}/${inst.total}` : ""}
+                        </span>
+                        <div className="flex shrink-0 items-center gap-3">
+                          <span className="tnum font-mono text-xs font-medium text-[rgb(var(--c-ink))]">
+                            {brl(inst.mineAmount)}
+                          </span>
+                          <Link
+                            href={`/lancamento/${inst.transactionId}?voltar=${encodeURIComponent(redirectTo)}`}
+                            className="font-mono text-[10px] text-[rgb(var(--c-accent))] hover:underline"
+                          >
+                            Editar
+                          </Link>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              );
+            })
+          )}
+        </div>
+      </details>
     </article>
   );
 }
@@ -293,74 +303,81 @@ function PersonCard({
         </div>
       </div>
 
-      <div className="divide-y divide-white/5 border-t border-white/5">
-        {person.items.map((item) => (
-          <form
-            key={item.installmentId}
-            action={toggleInstallmentPaidAction}
-            className="flex items-center gap-3 px-3 py-2 transition hover:bg-white/[0.02] sm:px-4"
-          >
-            <input type="hidden" name="installmentId" value={item.installmentId} />
-            <input type="hidden" name="redirectTo" value={redirectTo} />
-            <SubmitButton
-              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border text-[11px] transition ${
-                item.paid
-                  ? "border-mint/30 bg-mint/15 text-mint"
-                  : "border-white/15 bg-white/[0.03] text-transparent hover:border-mint/40 hover:text-mint/40"
-              }`}
-              pendingLabel="…"
+      <details className="details-box border-t border-[rgb(var(--c-border)/0.07)]">
+        <summary className="flex items-center justify-between bg-[rgb(var(--c-surface-inset)/0.35)] px-4 py-2.5 text-xs font-medium text-[rgb(var(--c-ink-muted))] transition hover:bg-[rgb(var(--c-border)/0.04)] hover:text-[rgb(var(--c-ink))]">
+          <span>Ver todos os gastos ({person.items.length} item(ns))</span>
+          <IconChevronDown size={15} className="chevron transition-transform" />
+        </summary>
+
+        <div className="divide-y divide-white/5 border-t border-white/5">
+          {person.items.map((item) => (
+            <form
+              key={item.installmentId}
+              action={toggleInstallmentPaidAction}
+              className="flex items-center gap-3 px-3 py-2 transition hover:bg-white/[0.02] sm:px-4"
             >
-              ✓
-            </SubmitButton>
-            <div className="min-w-0 flex-1">
-              <p
-                className={`flex flex-wrap items-center gap-1.5 text-[12px] ${
-                  item.paid ? "text-slate-500 line-through" : "text-slate-200"
+              <input type="hidden" name="installmentId" value={item.installmentId} />
+              <input type="hidden" name="redirectTo" value={redirectTo} />
+              <SubmitButton
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border text-[11px] transition ${
+                  item.paid
+                    ? "border-mint/30 bg-mint/15 text-mint"
+                    : "border-white/15 bg-white/[0.03] text-transparent hover:border-mint/40 hover:text-mint/40"
                 }`}
+                pendingLabel="…"
               >
-                <span>
-                  {item.categoryEmoji && item.categoryEmoji !== "📦"
-                    ? item.categoryEmoji
-                    : item.kind === "PIX_CREDIT"
-                    ? "💙"
-                    : item.isIncome
-                    ? "💵"
-                    : "💳"}
-                </span>
-                <span className="truncate font-semibold">
-                  {cleanDescription(item.description, person.person.name)}
-                </span>
-                {item.isIncome && <Badge tone="sun">fixa</Badge>}
-                {item.kind === "PIX_CREDIT" && <Badge tone="lilac">Pix crédito</Badge>}
-              </p>
-              <p className="mt-0.5 text-[10px] text-slate-400">
-                {item.isIncome ? "Receita recorrente" : item.cardName ? `Cartão ${item.cardName}` : "Avulso"}
-                {item.total > 1 ? ` · parcela ${item.number} de ${item.total}` : ""}
-                {item.paid ? " · recebido ✅" : ""}
-              </p>
-            </div>
-            <div className="shrink-0 flex items-center gap-2">
-              <div className="text-right">
+                ✓
+              </SubmitButton>
+              <div className="min-w-0 flex-1">
                 <p
-                  className={`tnum text-[13px] font-bold ${
-                    item.paid ? "text-slate-500" : item.isIncome ? "text-sun" : "text-slate-100"
+                  className={`flex flex-wrap items-center gap-1.5 text-[12px] ${
+                    item.paid ? "text-slate-500 line-through" : "text-slate-200"
                   }`}
                 >
-                  {brl(item.amount)}
+                  <span>
+                    {item.categoryEmoji && item.categoryEmoji !== "📦"
+                      ? item.categoryEmoji
+                      : item.kind === "PIX_CREDIT"
+                      ? "💙"
+                      : item.isIncome
+                      ? "💵"
+                      : "💳"}
+                  </span>
+                  <span className="truncate font-semibold">
+                    {cleanDescription(item.description, person.person.name)}
+                  </span>
+                  {item.isIncome && <Badge tone="sun">fixa</Badge>}
+                  {item.kind === "PIX_CREDIT" && <Badge tone="lilac">Pix crédito</Badge>}
                 </p>
-                {item.paid && <p className="text-[8px] font-semibold text-mint">PAGO</p>}
+                <p className="mt-0.5 text-[10px] text-slate-400">
+                  {item.isIncome ? "Receita recorrente" : item.cardName ? `Cartão ${item.cardName}` : "Avulso"}
+                  {item.total > 1 ? ` · parcela ${item.number} de ${item.total}` : ""}
+                  {item.paid ? " · recebido ✅" : ""}
+                </p>
               </div>
-              <Link
-                href={`/lancamento/${item.transactionId}?voltar=${encodeURIComponent(redirectTo)}`}
-                className="p-1 text-slate-500 hover:text-slate-200 transition text-[11px]"
-                title="Editar lançamento"
-              >
-                ✏️
-              </Link>
-            </div>
-          </form>
-        ))}
-      </div>
+              <div className="shrink-0 flex items-center gap-2">
+                <div className="text-right">
+                  <p
+                    className={`tnum text-[13px] font-bold ${
+                      item.paid ? "text-slate-500" : item.isIncome ? "text-sun" : "text-slate-100"
+                    }`}
+                  >
+                    {brl(item.amount)}
+                  </p>
+                  {item.paid && <p className="text-[8px] font-semibold text-mint">PAGO</p>}
+                </div>
+                <Link
+                  href={`/lancamento/${item.transactionId}?voltar=${encodeURIComponent(redirectTo)}`}
+                  className="p-1 text-slate-500 hover:text-slate-200 transition text-[11px]"
+                  title="Editar lançamento"
+                >
+                  ✏️
+                </Link>
+              </div>
+            </form>
+          ))}
+        </div>
+      </details>
     </article>
   );
 }
