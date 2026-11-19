@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
-import { billingMonthForDate, brazilDateParts, isValidMonthKey } from "./months";
+import { addMonths, billingMonthForDate, brazilDateParts, isValidMonthKey } from "./months";
 import { suggestCategory } from "./categorize";
 import { getActiveMonthFor } from "./settings";
 
@@ -339,6 +339,69 @@ function ignoreReason(
   return null;
 }
 
+/**
+ * Extrai número/total de parcelas e limpa o sufixo de parcela do título da compra
+ * (ex.: "JSC COMERCIO DPARC01/05" -> título "JSC COMERCIO", parcela 1 de 5;
+ *  "Fort Motos 9/10" -> título "Fort Motos", parcela 9 de 10).
+ */
+export function parsePluggyInstallment(
+  rawDescription: string,
+  metadata?: PluggyTransaction["creditCardMetadata"],
+): {
+  cleanTitle: string;
+  installmentNumber: number;
+  totalInstallments: number;
+} {
+  const original = (rawDescription || "Transação Pluggy").trim();
+  let instNum = metadata?.installmentNumber ?? 0;
+  let instTotal = metadata?.totalInstallments ?? 0;
+
+  let cleaned = original;
+
+  // Caso 1: formato PicPay / bancos com "PARC01/05" (inclusive colado ao nome truncado: "DPARC01/05", "*TPARC05/05")
+  const parcMatch = cleaned.match(/PARC(?:ELA)?\s*0?(\d{1,2})\s*\/\s*0?(\d{1,2})\s*$/i);
+  if (parcMatch) {
+    const n = Number(parcMatch[1]);
+    const t = Number(parcMatch[2]);
+    if (t >= 2 && t <= 48 && n >= 1 && n <= t) {
+      if (!instTotal) instTotal = t;
+      if (!instNum) instNum = n;
+    }
+    cleaned = cleaned.slice(0, parcMatch.index).trim();
+    // Se sobrou 1 letra isolada truncada logo antes de PARC (ex.: "JSC COMERCIO D" ou "AMAZONMKTPLC*T"), limpa.
+    cleaned = cleaned.replace(/(\s+|\*)[A-Za-z]$/, "").trim();
+  } else {
+    // Caso 2: formato Nubank / padrão com "9/10", "6/12", "3/3" no final
+    const slashMatch = cleaned.match(/(?:^|\s|[-·])0?(\d{1,2})\s*\/\s*0?(\d{1,2})\s*$/);
+    if (slashMatch) {
+      const n = Number(slashMatch[1]);
+      const t = Number(slashMatch[2]);
+      if (t >= 2 && t <= 48 && n >= 1 && n <= t) {
+        if (!instTotal) instTotal = t;
+        if (!instNum) instNum = n;
+        cleaned = cleaned.slice(0, slashMatch.index).trim();
+      }
+    }
+  }
+
+  // Normaliza múltiplos espaços internos
+  cleaned = cleaned.replace(/\s{2,}/g, " ").trim();
+  if (!cleaned) cleaned = original;
+
+  const validTotal =
+    Number.isFinite(instTotal) && instTotal >= 2 && instTotal <= 48 ? Math.round(instTotal) : 1;
+  const validNum =
+    validTotal > 1 && Number.isFinite(instNum) && instNum >= 1 && instNum <= validTotal
+      ? Math.round(instNum)
+      : 1;
+
+  return {
+    cleanTitle: cleaned.slice(0, 180),
+    installmentNumber: validNum,
+    totalInstallments: validTotal,
+  };
+}
+
 type ExistingTxLite = {
   id: string;
   externalId: string | null;
@@ -348,6 +411,15 @@ type ExistingTxLite = {
   purchaseDate: Date;
   cardId: string | null;
   source: string;
+};
+
+type ExistingMonthInstLite = {
+  transactionId: string;
+  description: string;
+  amount: number;
+  number: number;
+  total: number;
+  cardId: string | null;
 };
 
 function firstMonthOf(tx: PluggyTransaction, closingDay?: number | null): string | null {
@@ -367,47 +439,83 @@ async function importTransaction(
   activeMonth: string,
   existingIds: Set<string>,
   recentTxs: ExistingTxLite[],
+  activeMonthInstallments: ExistingMonthInstLite[],
 ): Promise<"created" | "duplicate" | "past_bill" | "ignored"> {
   if (existingIds.has(tx.id)) return "duplicate";
 
-  const description = (tx.description || "Transação Pluggy").slice(0, 180);
-  const reason = ignoreReason(tx, description);
+  const rawDescription = (tx.description || "Transação Pluggy").slice(0, 180);
+  const reason = ignoreReason(tx, rawDescription);
   if (reason) return "ignored";
 
-  const firstReferenceMonth = firstMonthOf(tx, card?.closingDay);
-  if (!firstReferenceMonth) return "ignored";
+  const billMonth = firstMonthOf(tx, card?.closingDay);
+  if (!billMonth) return "ignored";
 
   // Só envia para a Triagem compras da fatura atual (activeMonth) — nunca faturas passadas nem futuras!
-  if (firstReferenceMonth !== activeMonth) return "past_bill";
+  if (billMonth !== activeMonth) return "past_bill";
 
-  const amount = Math.round(Math.abs(tx.amount) * 100) / 100;
+  const { cleanTitle, installmentNumber, totalInstallments } = parsePluggyInstallment(
+    rawDescription,
+    tx.creditCardMetadata,
+  );
+  const installmentAmount = Math.round(Math.abs(tx.amount) * 100) / 100;
+  const totalAmount =
+    totalInstallments > 1
+      ? Math.round(installmentAmount * totalInstallments * 100) / 100
+      : installmentAmount;
+  const firstReferenceMonth =
+    totalInstallments > 1 && installmentNumber > 1
+      ? addMonths(billMonth, -(installmentNumber - 1))
+      : billMonth;
+
   const purchaseDate = new Date(tx.date || new Date().toISOString());
   const txTime = purchaseDate.getTime();
-  const txNorm = normalizeKey(description);
-  const txTokens = descriptionTokens(description);
+  const txNorm = normalizeKey(cleanTitle);
+  const txTokens = descriptionTokens(cleanTitle);
 
-  // Escudo contra duplicidade:
-  // 1) PENDING -> POSTED com troca de tx.id na Pluggy (mesmo cartão, valor, data ±2d e descrição).
-  // 2) Compra já lançada manualmente pelo usuário (mesmo valor ou valor da parcela, ±3d e cartão/palavra-chave).
+  // Escudo 1: parcela já materializada neste mês por compra parcelada importada anteriormente
+  // (ex.: mês passado entrou 1/5 criando 5 parcelas; neste mês o banco envia 2/5 -> ignora sem duplicar).
+  if (totalInstallments > 1) {
+    const alreadyMaterialized = activeMonthInstallments.some((inst) => {
+      if (Math.abs(inst.amount - installmentAmount) > 0.05) return false;
+      const sameCard = Boolean(card?.id && inst.cardId && inst.cardId === card.id);
+      const instNorm = normalizeKey(inst.description);
+      const sameDesc = Boolean(
+        txNorm && instNorm && (txNorm === instNorm || txNorm.includes(instNorm) || instNorm.includes(txNorm)),
+      );
+      if (sameCard && inst.total === totalInstallments && (sameDesc || inst.number === installmentNumber)) {
+        return true;
+      }
+      return sameDesc && inst.total === totalInstallments;
+    });
+    if (alreadyMaterialized) {
+      existingIds.add(tx.id);
+      return "duplicate";
+    }
+  }
+
+  // Escudo 2: PENDING -> POSTED com troca de tx.id na Pluggy ou compra manual recente igual.
   for (const existing of recentTxs) {
     const dayDiff = Math.abs(existing.purchaseDate.getTime() - txTime) / (24 * 60 * 60 * 1000);
     if (dayDiff > 3.5) continue;
 
-    const exactAmount = Math.abs(existing.amount - amount) <= 0.02;
+    const exactAmount =
+      Math.abs(existing.amount - installmentAmount) <= 0.02 ||
+      Math.abs(existing.amount - totalAmount) <= 0.05;
     const perInstallment =
       existing.installmentsTotal > 1
-        ? Math.abs(existing.amount / existing.installmentsTotal - amount) <= 0.05
+        ? Math.abs(existing.amount / existing.installmentsTotal - installmentAmount) <= 0.05
         : false;
     if (!exactAmount && !perInstallment) continue;
 
     const sameCard = Boolean(card?.id && existing.cardId && existing.cardId === card.id);
     const exNorm = normalizeKey(existing.description);
-    const sameDesc = Boolean(txNorm && exNorm && (txNorm === exNorm || txNorm.includes(exNorm) || exNorm.includes(txNorm)));
+    const sameDesc = Boolean(
+      txNorm && exNorm && (txNorm === exNorm || txNorm.includes(exNorm) || exNorm.includes(txNorm)),
+    );
     const exTokens = descriptionTokens(existing.description);
     const sharedKeyword = txTokens.some((t) => exTokens.includes(t));
 
     if (existing.source === "OPEN_FINANCE" && sameCard && dayDiff <= 2 && sameDesc) {
-      // Atualiza externalId silenciosamente quando Pluggy transita PENDING -> POSTED com novo ID.
       if (existing.externalId !== tx.id) {
         await prisma.transaction
           .update({ where: { id: existing.id }, data: { externalId: tx.id } })
@@ -419,24 +527,21 @@ async function importTransaction(
     }
 
     if (existing.source !== "OPEN_FINANCE" && (sameCard || sharedKeyword)) {
-      // Já foi lançado manualmente pelo usuário (ex.: Google AI Pro) — evita duplicidade!
       existingIds.add(tx.id);
       return "duplicate";
     }
   }
 
-  const suggested = suggestCategory(`${description} ${tx.category ?? ""}`);
+  const suggested = suggestCategory(`${cleanTitle} ${tx.category ?? ""}`);
   const categoryId = categoryMap.get(suggested.name) ?? null;
   const isPix = Boolean(
-    tx.paymentData?.paymentMethod?.toUpperCase().includes("PIX") || /pix/i.test(description),
+    tx.paymentData?.paymentMethod?.toUpperCase().includes("PIX") || /pix/i.test(cleanTitle),
   );
   const kind = isPix ? "PIX_CREDIT" : "EXPENSE";
 
-  const instNum = tx.creditCardMetadata?.installmentNumber;
-  const instTotal = tx.creditCardMetadata?.totalInstallments;
   const parcelNote =
-    instTotal && instTotal > 1
-      ? ` · parcela ${instNum ?? "?"} de ${instTotal}`
+    totalInstallments > 1
+      ? ` · parcela ${installmentNumber} de ${totalInstallments} (${installmentAmount.toFixed(2).replace(".", ",")}/mês)`
       : "";
   const statusNote = (tx.status || "").toUpperCase() === "PENDING" ? " · fatura aberta" : "";
 
@@ -448,12 +553,12 @@ async function importTransaction(
     const createdRow = await prisma.transaction.create({
       data: {
         userId,
-        description,
+        description: cleanTitle,
         kind,
-        amount,
+        amount: totalAmount,
         purchaseDate,
         firstReferenceMonth,
-        installmentsTotal: 1,
+        installmentsTotal: totalInstallments,
         ownership: "MINE",
         splitMinePercent: 100,
         cardId: card?.id ?? null,
@@ -569,6 +674,27 @@ export async function syncPluggyItem(
       },
     }),
   ]);
+  const activeInstRows = await prisma.installment.findMany({
+    where: {
+      referenceMonth: activeMonth,
+      transaction: { userId },
+    },
+    select: {
+      transactionId: true,
+      amount: true,
+      number: true,
+      total: true,
+      transaction: { select: { description: true, cardId: true } },
+    },
+  });
+  const activeMonthInstallments: ExistingMonthInstLite[] = activeInstRows.map((row) => ({
+    transactionId: row.transactionId,
+    description: row.transaction.description,
+    amount: row.amount,
+    number: row.number,
+    total: row.total,
+    cardId: row.transaction.cardId,
+  }));
   const categoryMap = new Map(categories.map((category) => [category.name, category.id]));
   // Busca janela curta de 45 dias (suficiente para toda a fatura aberta sem carregar histórico antigo).
   const fromParts = brazilDateParts(new Date(Date.now() - 45 * 24 * 60 * 60 * 1000));
@@ -627,6 +753,7 @@ export async function syncPluggyItem(
             activeMonth,
             existingSet,
             recentTxs,
+            activeMonthInstallments,
           );
           if (outcome === "created") created += 1;
           else if (outcome === "past_bill") pastBillSkipped += 1;

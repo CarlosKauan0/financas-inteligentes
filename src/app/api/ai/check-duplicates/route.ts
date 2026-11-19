@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { requireUserApi } from "@/lib/session";
 import { isSameOrigin } from "@/lib/security";
 import { aiConfigured, askAI } from "@/lib/ai";
+import { getActiveMonthFor } from "@/lib/settings";
 import {
   findSuspectedDuplicate,
   type ConfirmedMonthItem,
@@ -27,7 +28,8 @@ export async function POST(request: Request) {
     return Response.json({ matches: {}, provider: "local" });
   }
 
-  const months = Array.from(new Set(pending.map((p) => p.firstReferenceMonth)));
+  const activeMonth = await getActiveMonthFor(user.id);
+  const months = Array.from(new Set([activeMonth, ...pending.map((p) => p.firstReferenceMonth)]));
   const installments = await prisma.installment.findMany({
     where: {
       referenceMonth: { in: months },
@@ -60,14 +62,18 @@ export async function POST(request: Request) {
 
   const matches: Record<string, DuplicateHint> = {};
   for (const tx of pending) {
+    const monthlyAmount =
+      tx.installmentsTotal > 1
+        ? Math.round((tx.amount / tx.installmentsTotal) * 100) / 100
+        : tx.amount;
     const localHint = findSuspectedDuplicate(
       {
         id: tx.id,
         description: tx.description,
-        amount: tx.amount,
+        amount: monthlyAmount,
         cardId: tx.cardId,
         cardName: tx.card?.name ?? null,
-        firstReferenceMonth: tx.firstReferenceMonth,
+        firstReferenceMonth: activeMonth,
         categoryName: tx.category?.name ?? null,
       },
       confirmedItems,
@@ -96,9 +102,12 @@ ${JSON.stringify(
   pending.map((p) => ({
     id: p.id,
     desc: p.description,
-    valor: p.amount,
+    valor:
+      p.installmentsTotal > 1
+        ? Math.round((p.amount / p.installmentsTotal) * 100) / 100
+        : p.amount,
     cartao: p.card?.name ?? null,
-    mes: p.firstReferenceMonth,
+    mes: activeMonth,
   })),
 )}
 

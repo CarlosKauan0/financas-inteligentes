@@ -41,14 +41,18 @@ export default async function InboxPage({
 
   const serializedItems = transactions.map((tx) => {
     const category = tx.category ?? suggestCategory(tx.description);
+    const monthlyAmount =
+      tx.installmentsTotal > 1
+        ? Math.round((tx.amount / tx.installmentsTotal) * 100) / 100
+        : tx.amount;
     const duplicateHint = findSuspectedDuplicate(
       {
         id: tx.id,
         description: tx.description,
-        amount: tx.amount,
+        amount: monthlyAmount,
         cardId: tx.cardId,
         cardName: tx.card?.name ?? null,
-        firstReferenceMonth: tx.firstReferenceMonth,
+        firstReferenceMonth: activeMonth,
         categoryName: category.name,
       },
       confirmedItems,
@@ -61,7 +65,7 @@ export default async function InboxPage({
       kind: tx.kind,
       source: tx.source,
       purchaseDateLabel: formatDateBR(tx.purchaseDate),
-      firstReferenceMonth: tx.firstReferenceMonth,
+      firstReferenceMonth: activeMonth,
       installmentsTotal: tx.installmentsTotal,
       cardName: tx.card?.name ?? null,
       categoryName: category.name,

@@ -197,3 +197,25 @@ test("dedup: identifica Posto Novo R$ 20 como possível duplicata de Gasolina R$
   );
   assert.equal(miss, null);
 });
+
+test("pluggy: extrai parcelas e limpa sufixo PARC do título", () => {
+  const picpay = pluggy.parsePluggyInstallment("JSC COMERCIO DPARC01/05");
+  assert.equal(picpay.cleanTitle, "JSC COMERCIO");
+  assert.equal(picpay.installmentNumber, 1);
+  assert.equal(picpay.totalInstallments, 5);
+
+  const amazon = pluggy.parsePluggyInstallment("AMAZONMKTPLC*TPARC05/05");
+  assert.equal(amazon.cleanTitle, "AMAZONMKTPLC");
+  assert.equal(amazon.installmentNumber, 5);
+  assert.equal(amazon.totalInstallments, 5);
+
+  const nubank = pluggy.parsePluggyInstallment("Fort Motos 9/10");
+  assert.equal(nubank.cleanTitle, "Fort Motos");
+  assert.equal(nubank.installmentNumber, 9);
+  assert.equal(nubank.totalInstallments, 10);
+
+  const single = pluggy.parsePluggyInstallment("Posto Novo");
+  assert.equal(single.cleanTitle, "Posto Novo");
+  assert.equal(single.installmentNumber, 1);
+  assert.equal(single.totalInstallments, 1);
+});

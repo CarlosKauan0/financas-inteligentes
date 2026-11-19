@@ -275,7 +275,16 @@ export const getInboxData = cache(async () => {
     prisma.category.findMany({ orderBy: { name: "asc" } }),
   ]);
 
-  const months = Array.from(new Set(transactions.map((tx) => tx.firstReferenceMonth)));
+  const activeMonthRow = await prisma.setting.findUnique({
+    where: { key: settingKey(userId, "activeMonth") },
+  });
+  const activeMonthVal =
+    activeMonthRow && isValidMonthKey(activeMonthRow.value)
+      ? activeMonthRow.value
+      : currentMonthKey();
+  const months = Array.from(
+    new Set([activeMonthVal, ...transactions.map((tx) => tx.firstReferenceMonth)]),
+  );
   const confirmedInstallments =
     months.length > 0
       ? await prisma.installment.findMany({
