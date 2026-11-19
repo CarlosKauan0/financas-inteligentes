@@ -107,11 +107,15 @@ async function pluggyFetch<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-/** Gera Connect Token vinculado ao userId (clientUserId) para provar posse do item. */
-export async function createConnectToken(userId: string): Promise<string> {
+/** Gera Connect Token vinculado ao userId (clientUserId) e opcionalmente ao webhookUrl. */
+export async function createConnectToken(userId: string, webhookUrl?: string): Promise<string> {
+  const options: Record<string, string> = { clientUserId: userId };
+  if (webhookUrl && webhookUrl.startsWith("https://")) {
+    options.webhookUrl = webhookUrl;
+  }
   const payload = await pluggyFetch<{ accessToken?: string }>("/connect_token", {
     method: "POST",
-    body: JSON.stringify({ options: { clientUserId: userId } }),
+    body: JSON.stringify({ options }),
   });
   if (!payload.accessToken) throw new Error("Pluggy não retornou accessToken.");
   return payload.accessToken;
@@ -286,18 +290,23 @@ async function resolveCard(
   return created;
 }
 
-function isIgnoredCardMovement(tx: PluggyTransaction, description: string): boolean {
+function ignoreReason(
+  tx: PluggyTransaction,
+  description: string,
+): "pending" | "credit" | "payment" | null {
   // Ignora pré-autorizações / compras ainda não liquidadas (evita duplicidade PENDING -> POSTED).
-  if ((tx.status || "").toUpperCase() === "PENDING") return true;
+  if ((tx.status || "").toUpperCase() === "PENDING") return "pending";
 
-  // Em cartões na Pluggy: compras têm amount > 0 / type DEBIT;
-  // pagamentos de fatura e estornos vêm como CREDIT ou amount <= 0.
-  if ((tx.type || "").toUpperCase() === "CREDIT") return true;
-  if (!Number.isFinite(tx.amount) || tx.amount <= 0) return true;
+  const type = (tx.type || "").toUpperCase();
+  // Em cartões na Pluggy: pagamentos de fatura e estornos vêm como CREDIT.
+  if (type === "CREDIT") return "credit";
+  if (!Number.isFinite(tx.amount) || tx.amount === 0) return "credit";
+  // Se o tipo não vier preenchido, trata valores negativos como crédito/estorno.
+  if (!type && tx.amount < 0) return "credit";
   if (/pagamento\s+(recebido|de\s+fatura|fatura|efetuado)|pagto\s+fatura/i.test(description)) {
-    return true;
+    return "payment";
   }
-  return false;
+  return null;
 }
 
 function firstMonthOf(tx: PluggyTransaction, closingDay?: number | null): string | null {
@@ -315,22 +324,24 @@ async function importTransaction(
   card: { id: string; closingDay: number } | null,
   categoryMap: Map<string, string>,
   existingIds?: Set<string>,
-): Promise<boolean> {
-  if (existingIds?.has(tx.id)) return false;
+): Promise<"created" | "duplicate" | "pending" | "ignored"> {
+  if (existingIds?.has(tx.id)) return "duplicate";
 
   const description = (tx.description || "Transação Pluggy").slice(0, 180);
-  if (isIgnoredCardMovement(tx, description)) return false;
+  const reason = ignoreReason(tx, description);
+  if (reason === "pending") return "pending";
+  if (reason) return "ignored";
 
   if (!existingIds) {
     const existing = await prisma.transaction.findUnique({
       where: { userId_externalId: { userId, externalId: tx.id } },
       select: { id: true },
     });
-    if (existing) return false;
+    if (existing) return "duplicate";
   }
 
   const firstReferenceMonth = firstMonthOf(tx, card?.closingDay);
-  if (!firstReferenceMonth) return false;
+  if (!firstReferenceMonth) return "ignored";
 
   const suggested = suggestCategory(`${description} ${tx.category ?? ""}`);
   const categoryId = categoryMap.get(suggested.name) ?? null;
@@ -373,12 +384,12 @@ async function importTransaction(
       },
     });
     existingIds?.add(tx.id);
-    return true;
+    return "created";
   } catch (error) {
     // Idempotência sob concorrência (ex.: webhook duplicado simultâneo).
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       existingIds?.add(tx.id);
-      return false;
+      return "duplicate";
     }
     throw error;
   }
@@ -387,11 +398,18 @@ async function importTransaction(
 export type PluggySyncResult = {
   created: number;
   skipped: number;
+  pending: number;
   accounts: number;
   cards: number;
+  errors: string[];
+  skippedCooldown?: boolean;
 };
 
-export async function syncPluggyItem(userId: string, itemId?: string): Promise<PluggySyncResult> {
+export async function syncPluggyItem(
+  userId: string,
+  itemId?: string,
+  options?: { staleMinutes?: number },
+): Promise<PluggySyncResult> {
   let itemIds: string[];
 
   if (itemId) {
@@ -402,12 +420,33 @@ export async function syncPluggyItem(userId: string, itemId?: string): Promise<P
   } else {
     const connections = await prisma.pluggyConnection.findMany({
       where: { userId },
-      select: { itemId: true },
+      select: { itemId: true, lastSyncAt: true },
     });
-    itemIds = connections.map((connection) => connection.itemId);
+    if (options?.staleMinutes && options.staleMinutes > 0) {
+      const cutoff = Date.now() - options.staleMinutes * 60 * 1000;
+      const stale = connections.filter(
+        (c) => !c.lastSyncAt || c.lastSyncAt.getTime() < cutoff,
+      );
+      if (stale.length === 0) {
+        return {
+          created: 0,
+          skipped: 0,
+          pending: 0,
+          accounts: 0,
+          cards: 0,
+          errors: [],
+          skippedCooldown: true,
+        };
+      }
+      itemIds = stale.map((c) => c.itemId);
+    } else {
+      itemIds = connections.map((connection) => connection.itemId);
+    }
   }
 
-  if (itemIds.length === 0) throw new Error("Nenhuma conexão bancária encontrada. Conecte um banco primeiro.");
+  if (itemIds.length === 0) {
+    throw new Error("Nenhuma conexão bancária encontrada. Conecte um banco primeiro.");
+  }
 
   // Segurança: só sincroniza itens vinculados a este usuário.
   const owned = await prisma.pluggyConnection.findMany({
@@ -427,11 +466,28 @@ export async function syncPluggyItem(userId: string, itemId?: string): Promise<P
 
   let created = 0;
   let skipped = 0;
+  let pending = 0;
   let cards = 0;
   let accountsTotal = 0;
+  const errors: string[] = [];
 
   for (const currentId of itemIds) {
     try {
+      // Atualiza nome real do conector e status da conexão na Pluggy.
+      let remoteStatus = "CONNECTED";
+      let remoteConnectorName: string | undefined;
+      try {
+        const remoteItem = await fetchPluggyItem(currentId);
+        if (remoteItem.connector?.name) {
+          remoteConnectorName = remoteItem.connector.name.slice(0, 120);
+        }
+        if (remoteItem.status && ["LOGIN_ERROR", "OUTDATED", "WAITING_USER_INPUT"].includes(remoteItem.status)) {
+          remoteStatus = remoteItem.status;
+        }
+      } catch {
+        // Segue tentando buscar contas mesmo se /items falhar pontualmente.
+      }
+
       const accounts = await listAccounts(currentId);
       accountsTotal += accounts.length;
 
@@ -456,23 +512,30 @@ export async function syncPluggyItem(userId: string, itemId?: string): Promise<P
         );
 
         for (const tx of transactions) {
-          const imported = await importTransaction(userId, tx, card, categoryMap, existingSet);
-          if (imported) created += 1;
+          const outcome = await importTransaction(userId, tx, card, categoryMap, existingSet);
+          if (outcome === "created") created += 1;
+          else if (outcome === "pending") pending += 1;
           else skipped += 1;
         }
       }
 
       await prisma.pluggyConnection.updateMany({
         where: { userId, itemId: currentId },
-        data: { lastSyncAt: new Date(), status: "CONNECTED" },
+        data: {
+          lastSyncAt: new Date(),
+          status: remoteStatus,
+          ...(remoteConnectorName ? { connectorName: remoteConnectorName } : {}),
+        },
       });
     } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      errors.push(msg);
       console.error(`[Pluggy] Falha ao sincronizar item ${currentId}:`, error);
       await prisma.auditLog.create({
         data: {
           userId,
           action: "PLUGGY_SYNC_ERROR",
-          detail: `item ${currentId} falhou: ${error instanceof Error ? error.message : String(error)}`,
+          detail: `item ${currentId} falhou: ${msg.slice(0, 350)}`,
         },
       });
     }
@@ -482,11 +545,35 @@ export async function syncPluggyItem(userId: string, itemId?: string): Promise<P
     data: {
       userId,
       action: "PLUGGY_SYNC",
-      detail: `${itemIds.length} item(s) | ${created} criadas | ${skipped} ignoradas | ${accountsTotal} contas`,
+      detail: `${itemIds.length} item(s) | ${created} criadas | ${pending} pendentes | ${skipped} ignoradas | ${accountsTotal} contas`,
     },
   });
 
-  return { created, skipped, accounts: accountsTotal, cards };
+  return { created, skipped, pending, accounts: accountsTotal, cards, errors };
+}
+
+/** Cron: sincroniza todas as conexões de todos os usuários (isolando falhas por usuário). */
+export async function syncAllPluggyUsers(): Promise<{
+  users: number;
+  created: number;
+  errors: number;
+}> {
+  const rows = await prisma.pluggyConnection.findMany({
+    select: { userId: true },
+    distinct: ["userId"],
+  });
+  let created = 0;
+  let errors = 0;
+  for (const row of rows) {
+    try {
+      const res = await syncPluggyItem(row.userId);
+      created += res.created;
+      errors += res.errors.length;
+    } catch {
+      errors += 1;
+    }
+  }
+  return { users: rows.length, created, errors };
 }
 
 /** Webhook: resolve o dono da conexão pelo itemId. */

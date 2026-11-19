@@ -18,7 +18,13 @@ export async function POST(request: Request) {
   }
 
   try {
-    const accessToken = await createConnectToken(user.id);
+    let webhookUrl: string | undefined;
+    const webhookSecret = process.env.PLUGGY_WEBHOOK_SECRET?.trim();
+    const origin = new URL(request.url).origin;
+    if (webhookSecret && origin.startsWith("https://")) {
+      webhookUrl = `${origin}/api/webhooks/pluggy?secret=${encodeURIComponent(webhookSecret)}`;
+    }
+    const accessToken = await createConnectToken(user.id, webhookUrl);
     return Response.json({ accessToken });
   } catch (error) {
     return Response.json(

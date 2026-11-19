@@ -54,6 +54,7 @@ function check(name, fn) {
 const PUBLIC_ROUTES = new Set([
   "src/app/api/health/route.ts",
   "src/app/api/cron/rollover/route.ts",
+  "src/app/api/cron/pluggy-sync/route.ts",
   "src/app/api/webhooks/pluggy/route.ts",
   "src/app/api/admin/seed-categories/route.ts",
   "src/app/api/auth/google/start/route.ts",
@@ -81,6 +82,7 @@ check("rotas de API exigem sessão ou segredo explícito", () => {
 check("rotas públicas validam segredo com safeEqual", () => {
   const guarded = [
     "src/app/api/cron/rollover/route.ts",
+    "src/app/api/cron/pluggy-sync/route.ts",
     "src/app/api/webhooks/pluggy/route.ts",
     "src/app/api/admin/seed-categories/route.ts",
   ];

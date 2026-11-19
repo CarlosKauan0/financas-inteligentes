@@ -22,7 +22,9 @@ export async function POST(request: Request) {
   if (!secret) {
     return Response.json({ error: "Webhook não configurado." }, { status: 503 });
   }
-  if (!safeEqual(request.headers.get("x-webhook-secret") || "", secret)) {
+  const headerSecret = request.headers.get("x-webhook-secret") || "";
+  const querySecret = new URL(request.url).searchParams.get("secret") || "";
+  if (!safeEqual(headerSecret, secret) && !safeEqual(querySecret, secret)) {
     return Response.json({ error: "Assinatura inválida." }, { status: 401 });
   }
   if (!pluggyConfigured()) {

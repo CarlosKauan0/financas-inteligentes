@@ -6,6 +6,10 @@
     {
       "path": "/api/cron/rollover",
       "schedule": "0 3 1 * *"
+    },
+    {
+      "path": "/api/cron/pluggy-sync",
+      "schedule": "0 9 * * *"
     }
   ]
 }

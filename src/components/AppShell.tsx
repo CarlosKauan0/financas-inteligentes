@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { AutoPluggySync } from "@/components/AutoPluggySync";
 import {
   BrandMark,
   IconAdvisor,
@@ -54,6 +55,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-screen flex-col">
+      <AutoPluggySync />
       {/* Desktop Floating Glass Top Bar — zero sidebar, full canvas */}
       <header className="pointer-events-none fixed inset-x-0 top-0 z-40 hidden px-6 pt-4 lg:block">
         <div
