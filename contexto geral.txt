@@ -138,6 +138,9 @@ D) VIRADA DO MÊS (ROLLOVER):
      * Card principal do Dashboard reformulado para priorizar o Saldo Real do Bolso (+R$ 41,26)
        e contextualizar o Fluxo Imediato de Caixa no banco (-R$ 1.727,27) sem causar alarmismo.
      * Compilação do APK Android via Capacitor e Gradle com sincronização automática do site.
+   - Filtro Estrito de Cartão de Crédito:
+     * Sincronização do Pluggy e webhooks configurados para ignorar contas correntes e débito,
+       importando exclusivamente contas do tipo CREDIT_CARD para não poluir o app com movimentações bancárias avulsas.
 
 --------------------------------------------------------------------------------
 6. GUIA PARA NOVOS AGENTES / DESENVOLVEDORES

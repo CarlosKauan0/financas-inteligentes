@@ -246,6 +246,11 @@ export async function syncPluggyItem(itemId: string): Promise<PluggySyncResult> 
       accountsTotal += accounts.length;
 
       for (const account of accounts) {
+        // Importa ESTRITAMENTE contas do tipo cartão de crédito (ignora conta corrente / débito)
+        if (account.type !== "CREDIT_CARD") {
+          continue;
+        }
+
         const cardId = await resolveCard(account);
         if (cardId) cards += 1;
         const transactions = await listTransactions(account.id, from);
@@ -254,7 +259,7 @@ export async function syncPluggyItem(itemId: string): Promise<PluggySyncResult> 
             tx,
             cardId,
             categoryMap,
-            account.type === "CREDIT_CARD",
+            true,
           );
           if (imported) created += 1;
           else skipped += 1;
@@ -285,8 +290,9 @@ export async function syncPluggyItem(itemId: string): Promise<PluggySyncResult> 
 export async function importPluggyTransactionById(transactionId: string): Promise<boolean> {
   const tx = await pluggyFetch<PluggyTransaction>(`/transactions/${encodeURIComponent(transactionId)}`);
   const account = await pluggyFetch<PluggyAccount>(`/accounts/${encodeURIComponent(tx.accountId)}`);
+  if (account.type !== "CREDIT_CARD") return false;
   const cardId = await resolveCard(account);
   const categories = await prisma.category.findMany();
   const categoryMap = new Map(categories.map((category) => [category.name, category.id]));
-  return importTransaction(tx, cardId, categoryMap, account.type === "CREDIT_CARD");
+  return importTransaction(tx, cardId, categoryMap, true);
 }
