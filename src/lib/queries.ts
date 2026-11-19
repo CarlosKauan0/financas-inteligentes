@@ -274,7 +274,22 @@ export const getInboxData = cache(async () => {
     prisma.card.findMany({ where: { userId, active: true }, orderBy: { name: "asc" } }),
     prisma.category.findMany({ orderBy: { name: "asc" } }),
   ]);
-  return { transactions, persons, cards, categories };
+
+  const months = Array.from(new Set(transactions.map((tx) => tx.firstReferenceMonth)));
+  const confirmedInstallments =
+    months.length > 0
+      ? await prisma.installment.findMany({
+          where: {
+            referenceMonth: { in: months },
+            transaction: { userId, status: "CONFIRMED" },
+          },
+          include: {
+            transaction: { include: { card: true, person: true, category: true } },
+          },
+        })
+      : [];
+
+  return { transactions, persons, cards, categories, confirmedInstallments };
 });
 
 export const getPluggyConnections = cache(async () => {

@@ -4,11 +4,13 @@ import { MonthNav } from "@/components/MonthNav";
 import { CopyButton, SubmitButton, WhatsAppButton } from "@/components/forms";
 import { Badge, EmptyState, Progress, SectionTitle, Stat } from "@/components/ui";
 import { AiTextImport } from "@/components/AiTextImport";
+import { IconChevronDown, IconWallet } from "@/components/Icons";
 import {
   brl,
   buildChargeMessage,
   cleanDescription,
   pct,
+  round2,
   type InstLite,
   type PersonReceivable,
 } from "@/lib/finance";
@@ -17,6 +19,15 @@ import { setPersonPaidAction, toggleInstallmentPaidAction } from "@/lib/actions"
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Valores a receber" };
+
+function normalizeGroupKey(label: string): string {
+  return label
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 function MyShareCard({
   items,
@@ -33,94 +44,178 @@ function MyShareCard({
   userName: string;
   redirectTo: string;
 }) {
+  // Unifica itens repetidos com o mesmo nome (ex.: "Ração" comprada 3x no mês)
+  // mantendo todos acessíveis ao expandir para edição individual.
+  const groupsMap = new Map<
+    string,
+    {
+      key: string;
+      label: string;
+      items: InstLite[];
+      totalMine: number;
+      cardNames: Set<string>;
+    }
+  >();
+
+  for (const inst of items) {
+    const label = cleanDescription(inst.transaction.description);
+    const isSplit = inst.thirdAmount > 0;
+    const baseKey = normalizeGroupKey(label);
+    // Splits diferentes ficam separados para não misturar percentuais/terceiros; compras iguais unificam.
+    const key = isSplit ? `${baseKey}::split::${inst.id}` : baseKey;
+    const existing = groupsMap.get(key);
+    const cardLabel = inst.transaction.card?.name ? inst.transaction.card.name : "Avulso";
+    if (existing) {
+      existing.items.push(inst);
+      existing.totalMine = round2(existing.totalMine + inst.mineAmount);
+      existing.cardNames.add(cardLabel);
+    } else {
+      groupsMap.set(key, {
+        key,
+        label,
+        items: [inst],
+        totalMine: round2(inst.mineAmount),
+        cardNames: new Set([cardLabel]),
+      });
+    }
+  }
+
+  const groups = Array.from(groupsMap.values()).sort((a, b) => b.totalMine - a.totalMine);
+
   return (
-    <article className="panel overflow-hidden border-mint/20 bg-gradient-to-b from-mint/[0.04] to-transparent">
+    <article className="panel overflow-hidden border-[rgb(var(--c-accent)/0.25)]">
       <div className="panel-pad">
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-mint/40 bg-mint/15 text-sm font-black text-mint">
-              ⭐
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[rgb(var(--c-accent)/0.35)] bg-[rgb(var(--c-accent)/0.12)] text-[rgb(var(--c-accent))]">
+              <IconWallet size={17} />
             </span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
-                <h3 className="truncate text-sm font-bold text-slate-100">
+                <h3 className="truncate text-sm font-semibold text-[rgb(var(--c-ink))]">
                   Minha Parte ({userName || "Você"})
                 </h3>
                 <Badge tone="mint">seu custo real</Badge>
               </div>
-              <p className="mt-0.5 text-[10px] text-slate-400">
-                {items.length} item(ns) sob sua responsabilidade · Cartões: {brl(cardsTotal)}
+              <p className="mt-0.5 font-mono text-[10px] text-[rgb(var(--c-ink-muted))]">
+                {groups.length} item(ns){groups.length !== items.length ? ` (${items.length} lançamentos)` : ""} · Cartões: {brl(cardsTotal)}
                 {avulsosTotal > 0 ? ` · Avulsos: ${brl(avulsosTotal)}` : ""}
               </p>
             </div>
           </div>
           <div className="text-right">
             <p className="stat-label">Sua parte total</p>
-            <p className="tnum text-lg font-extrabold text-mint">{brl(total)}</p>
-            <p className="text-[10px] text-slate-500">sai do seu bolso</p>
+            <p className="tnum font-mono text-lg font-semibold text-[rgb(var(--c-accent))]">{brl(total)}</p>
+            <p className="font-mono text-[9.5px] text-[rgb(var(--c-ink-subtle))]">sai do seu bolso</p>
           </div>
         </div>
       </div>
 
-      <div className="divide-y divide-white/5 border-t border-white/5">
-        {items.length === 0 ? (
-          <p className="px-4 py-3 text-xs text-slate-500">Você não tem gastos registrados para si neste mês.</p>
+      <div className="divide-y divide-[rgb(var(--c-border)/0.07)] border-t border-[rgb(var(--c-border)/0.07)]">
+        {groups.length === 0 ? (
+          <p className="px-4 py-4 text-xs text-[rgb(var(--c-ink-subtle))]">
+            Você não tem gastos registrados para si neste mês.
+          </p>
         ) : (
-          items.map((inst) => {
-            const isSplit = inst.thirdAmount > 0;
-            const categoryEmoji = inst.transaction.category?.emoji;
-            const emoji =
-              categoryEmoji && categoryEmoji !== "📦"
-                ? categoryEmoji
-                : inst.transaction.kind === "PIX_CREDIT"
-                ? "💙"
-                : "💳";
-
-            return (
-              <div
-                key={inst.id}
-                className="flex items-center gap-3 px-3 py-2 transition hover:bg-white/[0.02] sm:px-4"
-              >
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.02] text-xs">
-                  {emoji}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="flex flex-wrap items-center gap-1.5 text-[12px] text-slate-200">
-                    <span className="truncate font-semibold">
-                      {cleanDescription(inst.transaction.description)}
-                    </span>
-                    {isSplit && (
-                      <Badge tone="lilac">
-                        Split {inst.transaction.splitMinePercent}% seu /{" "}
-                        {100 - inst.transaction.splitMinePercent}%{" "}
-                        {inst.transaction.person?.name ?? "terceiro"}
-                      </Badge>
-                    )}
-                    {inst.transaction.kind === "PIX_CREDIT" && <Badge tone="lilac">Pix crédito</Badge>}
-                  </p>
-                  <p className="mt-0.5 text-[10px] text-slate-400">
-                    {inst.transaction.card?.name
-                      ? `Cartão ${inst.transaction.card.name}`
-                      : "Gasto avulso"}
-                    {inst.total > 1 ? ` · parcela ${inst.number} de ${inst.total}` : ""}
-                    {isSplit ? ` · compra total ${brl(inst.amount)}` : ""}
-                  </p>
-                </div>
-                <div className="shrink-0 flex items-center gap-2">
-                  <div className="text-right">
-                    <p className="tnum text-[13px] font-bold text-mint">
-                      {brl(inst.mineAmount)}
+          groups.map((group) => {
+            if (group.items.length === 1) {
+              const inst = group.items[0];
+              const isSplit = inst.thirdAmount > 0;
+              return (
+                <div
+                  key={group.key}
+                  className="flex items-center justify-between gap-3 px-4 py-2.5 transition hover:bg-[rgb(var(--c-border)/0.03)]"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-[rgb(var(--c-ink))]">
+                      <span className="truncate font-medium">{group.label}</span>
+                      {isSplit && (
+                        <Badge tone="lilac">
+                          Split {inst.transaction.splitMinePercent}% seu /{" "}
+                          {100 - inst.transaction.splitMinePercent}%{" "}
+                          {inst.transaction.person?.name ?? "terceiro"}
+                        </Badge>
+                      )}
+                      {inst.transaction.kind === "PIX_CREDIT" && (
+                        <Badge tone="lilac">Pix crédito</Badge>
+                      )}
+                    </p>
+                    <p className="mt-0.5 font-mono text-[10px] text-[rgb(var(--c-ink-subtle))]">
+                      {inst.transaction.card?.name
+                        ? `Cartão ${inst.transaction.card.name}`
+                        : "Avulso"}
+                      {inst.total > 1 ? ` · parcela ${inst.number}/${inst.total}` : ""}
+                      {isSplit ? ` · total ${brl(inst.amount)}` : ""}
                     </p>
                   </div>
-                  <Link
-                    href={`/lancamento/${inst.transactionId}?voltar=${encodeURIComponent(redirectTo)}`}
-                    className="p-1 text-slate-500 hover:text-slate-200 transition text-[11px]"
-                    title="Editar lançamento"
-                  >
-                    ✏️
-                  </Link>
+                  <div className="flex shrink-0 items-center gap-2.5">
+                    <p className="tnum font-mono text-[13px] font-semibold text-[rgb(var(--c-accent))]">
+                      {brl(inst.mineAmount)}
+                    </p>
+                    <Link
+                      href={`/lancamento/${inst.transactionId}?voltar=${encodeURIComponent(redirectTo)}`}
+                      className="font-mono text-[10px] text-[rgb(var(--c-ink-subtle))] transition hover:text-[rgb(var(--c-ink))]"
+                      title="Editar lançamento"
+                    >
+                      Editar
+                    </Link>
+                  </div>
                 </div>
-              </div>
+              );
+            }
+
+            // Grupo unificado (2+ compras iguais no mês)
+            const cardsSummary = Array.from(group.cardNames).join(", ");
+            return (
+              <details key={group.key} className="details-box">
+                <summary className="flex items-center justify-between gap-3 px-4 py-2.5 transition hover:bg-[rgb(var(--c-border)/0.03)]">
+                  <div className="min-w-0 flex-1">
+                    <p className="flex flex-wrap items-center gap-2 text-[12.5px] text-[rgb(var(--c-ink))]">
+                      <span className="truncate font-semibold">{group.label}</span>
+                      <Badge tone="mint">{group.items.length}×</Badge>
+                    </p>
+                    <p className="mt-0.5 font-mono text-[10px] text-[rgb(var(--c-ink-subtle))]">
+                      {group.items.length} compras unificadas · {cardsSummary}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <p className="tnum font-mono text-[13px] font-semibold text-[rgb(var(--c-accent))]">
+                      {brl(group.totalMine)}
+                    </p>
+                    <IconChevronDown
+                      size={14}
+                      className="chevron text-[rgb(var(--c-ink-subtle))] transition-transform"
+                    />
+                  </div>
+                </summary>
+
+                <div className="divide-y divide-[rgb(var(--c-border)/0.05)] border-t border-[rgb(var(--c-border)/0.06)] bg-[rgb(var(--c-surface-inset)/0.4)] px-4 py-1">
+                  {group.items.map((inst) => (
+                    <div
+                      key={inst.id}
+                      className="flex items-center justify-between gap-2 py-2 text-xs"
+                    >
+                      <span className="min-w-0 truncate font-mono text-[10.5px] text-[rgb(var(--c-ink-muted))]">
+                        {inst.transaction.card?.name
+                          ? `Cartão ${inst.transaction.card.name}`
+                          : "Avulso"}
+                        {inst.total > 1 ? ` · parcela ${inst.number}/${inst.total}` : ""}
+                      </span>
+                      <div className="flex shrink-0 items-center gap-3">
+                        <span className="tnum font-mono text-xs font-medium text-[rgb(var(--c-ink))]">
+                          {brl(inst.mineAmount)}
+                        </span>
+                        <Link
+                          href={`/lancamento/${inst.transactionId}?voltar=${encodeURIComponent(redirectTo)}`}
+                          className="font-mono text-[10px] text-[rgb(var(--c-accent))] hover:underline"
+                        >
+                          Editar
+                        </Link>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </details>
             );
           })
         )}

@@ -152,3 +152,48 @@ test("app-handoff: ticket de retorno APK é válido, rejeita adulteração e exp
   const expired = await auth.createAppHandoffTicket("user_abc123", 2, -1000);
   assert.equal(await auth.verifyAppHandoffTicket(expired), null);
 });
+
+test("dedup: identifica Posto Novo R$ 20 como possível duplicata de Gasolina R$ 20 sem falso positivo", async () => {
+  const dedup = await import("../src/lib/dedup.ts");
+  const confirmed = [
+    {
+      id: "inst_1",
+      transactionId: "tx_manual_1",
+      description: "Gasolina",
+      amount: 20,
+      cardId: "card_nubank",
+      cardName: "NuBank",
+      referenceMonth: "2026-12",
+      ownerLabel: "Você",
+      categoryName: "Transporte",
+      source: "MANUAL",
+    },
+  ];
+  const hit = dedup.findSuspectedDuplicate(
+    {
+      id: "tx_of_1",
+      description: "Posto Novo",
+      amount: 20,
+      cardId: "card_nubank",
+      cardName: "NuBank",
+      firstReferenceMonth: "2026-12",
+    },
+    confirmed,
+  );
+  assert.ok(hit);
+  assert.equal(hit?.confidence, "high");
+  assert.equal(hit?.existingDescription, "Gasolina");
+
+  const miss = dedup.findSuspectedDuplicate(
+    {
+      id: "tx_of_2",
+      description: "Supermercado Pinheiro",
+      amount: 21.56,
+      cardId: "card_nubank",
+      cardName: "NuBank",
+      firstReferenceMonth: "2026-12",
+    },
+    confirmed,
+  );
+  assert.equal(miss, null);
+});

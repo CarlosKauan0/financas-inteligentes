@@ -2,6 +2,8 @@ import AppShell from "@/components/AppShell";
 import InboxList from "@/components/InboxList";
 import { getActiveMonth, getInboxData } from "@/lib/queries";
 import { suggestCategory } from "@/lib/categorize";
+import { aiConfigured } from "@/lib/ai";
+import { findSuspectedDuplicate, type ConfirmedMonthItem } from "@/lib/dedup";
 import { formatDateBR, monthLabel } from "@/lib/months";
 
 export const dynamic = "force-dynamic";
@@ -13,14 +15,45 @@ export default async function InboxPage({
   searchParams: Promise<{ mes?: string }>;
 }) {
   const params = await searchParams;
-  const [{ transactions, persons }, activeMonth] = await Promise.all([
+  const [{ transactions, persons, confirmedInstallments }, activeMonth] = await Promise.all([
     getInboxData(),
     getActiveMonth(),
   ]);
   const month = params.mes ?? activeMonth;
 
+  const confirmedItems: ConfirmedMonthItem[] = confirmedInstallments.map((inst) => ({
+    id: inst.id,
+    transactionId: inst.transactionId,
+    description: inst.transaction.description,
+    amount: inst.amount,
+    cardId: inst.transaction.cardId,
+    cardName: inst.transaction.card?.name ?? null,
+    referenceMonth: inst.referenceMonth,
+    ownerLabel:
+      inst.transaction.ownership === "THIRD"
+        ? inst.transaction.person?.name ?? "Terceiro"
+        : inst.transaction.ownership === "SPLIT"
+          ? `Você + ${inst.transaction.person?.name ?? "Terceiro"}`
+          : "Você",
+    categoryName: inst.transaction.category?.name ?? null,
+    source: inst.transaction.source,
+  }));
+
   const serializedItems = transactions.map((tx) => {
     const category = tx.category ?? suggestCategory(tx.description);
+    const duplicateHint = findSuspectedDuplicate(
+      {
+        id: tx.id,
+        description: tx.description,
+        amount: tx.amount,
+        cardId: tx.cardId,
+        cardName: tx.card?.name ?? null,
+        firstReferenceMonth: tx.firstReferenceMonth,
+        categoryName: category.name,
+      },
+      confirmedItems,
+    );
+
     return {
       id: tx.id,
       description: tx.description,
@@ -32,6 +65,7 @@ export default async function InboxPage({
       installmentsTotal: tx.installmentsTotal,
       cardName: tx.card?.name ?? null,
       categoryName: category.name,
+      duplicateHint,
     };
   });
 
@@ -46,7 +80,7 @@ export default async function InboxPage({
             De quem é esse gasto?
           </h1>
           <p className="mt-1.5 max-w-xl text-xs leading-relaxed text-[rgb(var(--c-ink-muted))]">
-            Apenas compras da fatura atual aparecem aqui. Um toque atribui a despesa e remove da fila na hora.
+            Apenas compras da fatura atual aparecem aqui. Compras parecidas com gastos já lançados recebem aviso de possível duplicidade para você decidir com segurança.
           </p>
         </header>
 
@@ -54,6 +88,7 @@ export default async function InboxPage({
           initialItems={serializedItems}
           persons={persons.map((p) => ({ id: p.id, name: p.name, color: p.color }))}
           month={month}
+          aiEnabled={aiConfigured()}
         />
       </div>
     </AppShell>
