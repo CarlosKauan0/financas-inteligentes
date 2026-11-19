@@ -28,7 +28,7 @@ export async function POST(request: Request) {
   if (body.auto && !body.itemId) {
     const count = await prisma.pluggyConnection.count({ where: { userId: user.id } });
     if (count === 0) {
-      return Response.json({ created: 0, skipped: 0, pending: 0, accounts: 0, cards: 0, errors: [], skippedCooldown: true });
+      return Response.json({ created: 0, skipped: 0, pastBillSkipped: 0, accounts: 0, cards: 0, errors: [], skippedCooldown: true });
     }
     try {
       const result = await syncPluggyItem(user.id, undefined, { staleMinutes: 15 });

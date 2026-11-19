@@ -24,7 +24,7 @@ type PluggyWindow = Window & {
 type SyncResponse = {
   created?: number;
   skipped?: number;
-  pending?: number;
+  pastBillSkipped?: number;
   accounts?: number;
   cards?: number;
   errors?: string[];
@@ -47,10 +47,10 @@ export default function PluggyPanel({
   function formatSyncFeedback(payload: SyncResponse) {
     const created = payload.created ?? 0;
     const skipped = payload.skipped ?? 0;
-    const pending = payload.pending ?? 0;
-    const parts = [`${created} nova(s) na triagem`];
-    if (pending > 0) parts.push(`${pending} aguardando confirmação no banco`);
-    if (skipped > 0) parts.push(`${skipped} já importada(s)`);
+    const past = payload.pastBillSkipped ?? 0;
+    const parts = [`${created} nova(s) na fatura atual`];
+    if (past > 0) parts.push(`${past} de faturas anteriores ignorada(s)`);
+    if (skipped > 0) parts.push(`${skipped} já existente(s)`);
     return parts.join(" · ");
   }
 

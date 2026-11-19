@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { billingMonthForDate, brazilDateParts, isValidMonthKey } from "./months";
 import { suggestCategory } from "./categorize";
+import { getActiveMonthFor } from "./settings";
 
 /**
  * Cliente Pluggy (Open Finance Brasil) — multiusuário.
@@ -241,9 +242,27 @@ function dayFromDate(value: string | undefined, fallback: number): number {
   return brazilDateParts(parsed).day;
 }
 
+function normalizeKey(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+}
+
+function descriptionTokens(value: string): string[] {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length >= 4);
+}
+
 async function resolveCard(
   userId: string,
   account: PluggyAccount,
+  connectorName?: string | null,
 ): Promise<{ id: string; closingDay: number } | null> {
   if (!isCreditCardAccount(account)) return null;
 
@@ -255,16 +274,30 @@ async function resolveCard(
   if (byExternal) return byExternal;
 
   const cleanName = account.name.replace(/cart[ãa]o/gi, "").replace(/cr[ée]dito/gi, "").trim();
+  const accountKey = normalizeKey(cleanName);
+  const connectorKey = normalizeKey(connectorName || "");
+
   const cards = await prisma.card.findMany({
     where: { userId, externalId: null },
-    select: { id: true, name: true, closingDay: true },
+    select: { id: true, name: true, issuer: true, closingDay: true },
   });
-  const byName = cards.find(
-    (card) =>
-      cleanName.length > 2 &&
-      (card.name.toLowerCase().includes(cleanName.toLowerCase()) ||
-        cleanName.toLowerCase().includes(card.name.toLowerCase())),
-  );
+  const byName = cards.find((card) => {
+    const nameKey = normalizeKey(card.name);
+    const issuerKey = normalizeKey(card.issuer || "");
+    if (!nameKey) return false;
+    if (accountKey.length >= 3 && (nameKey.includes(accountKey) || accountKey.includes(nameKey))) {
+      return true;
+    }
+    if (
+      connectorKey.length >= 3 &&
+      (nameKey.includes(connectorKey) ||
+        connectorKey.includes(nameKey) ||
+        (issuerKey.length >= 3 && (issuerKey.includes(connectorKey) || connectorKey.includes(issuerKey))))
+    ) {
+      return true;
+    }
+    return false;
+  });
   if (byName) {
     await prisma.card.update({ where: { id: byName.id }, data: { externalId: account.id } });
     return { id: byName.id, closingDay: byName.closingDay };
@@ -276,10 +309,10 @@ async function resolveCard(
   const created = await prisma.card.create({
     data: {
       userId,
-      name: cleanName || "Cartão Pluggy",
-      issuer: "Pluggy",
-      emoji: "🔴",
-      color: "#f87171",
+      name: (connectorName && accountKey.length < 5 ? connectorName : cleanName) || "Cartão Pluggy",
+      issuer: connectorName || "Pluggy",
+      emoji: "💳",
+      color: "#c8f065",
       externalId: account.id,
       limitAmount: account.creditData?.creditLimit ?? 0,
       closingDay,
@@ -293,10 +326,7 @@ async function resolveCard(
 function ignoreReason(
   tx: PluggyTransaction,
   description: string,
-): "pending" | "credit" | "payment" | null {
-  // Ignora pré-autorizações / compras ainda não liquidadas (evita duplicidade PENDING -> POSTED).
-  if ((tx.status || "").toUpperCase() === "PENDING") return "pending";
-
+): "credit" | "payment" | null {
   const type = (tx.type || "").toUpperCase();
   // Em cartões na Pluggy: pagamentos de fatura e estornos vêm como CREDIT.
   if (type === "CREDIT") return "credit";
@@ -308,6 +338,17 @@ function ignoreReason(
   }
   return null;
 }
+
+type ExistingTxLite = {
+  id: string;
+  externalId: string | null;
+  description: string;
+  amount: number;
+  installmentsTotal: number;
+  purchaseDate: Date;
+  cardId: string | null;
+  source: string;
+};
 
 function firstMonthOf(tx: PluggyTransaction, closingDay?: number | null): string | null {
   // Usa a data do lançamento na fatura (tx.date) para posicionar no mês correto de cobrança,
@@ -323,25 +364,66 @@ async function importTransaction(
   tx: PluggyTransaction,
   card: { id: string; closingDay: number } | null,
   categoryMap: Map<string, string>,
-  existingIds?: Set<string>,
-): Promise<"created" | "duplicate" | "pending" | "ignored"> {
-  if (existingIds?.has(tx.id)) return "duplicate";
+  activeMonth: string,
+  existingIds: Set<string>,
+  recentTxs: ExistingTxLite[],
+): Promise<"created" | "duplicate" | "past_bill" | "ignored"> {
+  if (existingIds.has(tx.id)) return "duplicate";
 
   const description = (tx.description || "Transação Pluggy").slice(0, 180);
   const reason = ignoreReason(tx, description);
-  if (reason === "pending") return "pending";
   if (reason) return "ignored";
-
-  if (!existingIds) {
-    const existing = await prisma.transaction.findUnique({
-      where: { userId_externalId: { userId, externalId: tx.id } },
-      select: { id: true },
-    });
-    if (existing) return "duplicate";
-  }
 
   const firstReferenceMonth = firstMonthOf(tx, card?.closingDay);
   if (!firstReferenceMonth) return "ignored";
+
+  // Só envia para a Triagem compras da fatura atual (activeMonth) em diante — nunca faturas passadas!
+  if (firstReferenceMonth < activeMonth) return "past_bill";
+
+  const amount = Math.round(Math.abs(tx.amount) * 100) / 100;
+  const purchaseDate = new Date(tx.date || new Date().toISOString());
+  const txTime = purchaseDate.getTime();
+  const txNorm = normalizeKey(description);
+  const txTokens = descriptionTokens(description);
+
+  // Escudo contra duplicidade:
+  // 1) PENDING -> POSTED com troca de tx.id na Pluggy (mesmo cartão, valor, data ±2d e descrição).
+  // 2) Compra já lançada manualmente pelo usuário (mesmo valor ou valor da parcela, ±3d e cartão/palavra-chave).
+  for (const existing of recentTxs) {
+    const dayDiff = Math.abs(existing.purchaseDate.getTime() - txTime) / (24 * 60 * 60 * 1000);
+    if (dayDiff > 3.5) continue;
+
+    const exactAmount = Math.abs(existing.amount - amount) <= 0.02;
+    const perInstallment =
+      existing.installmentsTotal > 1
+        ? Math.abs(existing.amount / existing.installmentsTotal - amount) <= 0.05
+        : false;
+    if (!exactAmount && !perInstallment) continue;
+
+    const sameCard = Boolean(card?.id && existing.cardId && existing.cardId === card.id);
+    const exNorm = normalizeKey(existing.description);
+    const sameDesc = Boolean(txNorm && exNorm && (txNorm === exNorm || txNorm.includes(exNorm) || exNorm.includes(txNorm)));
+    const exTokens = descriptionTokens(existing.description);
+    const sharedKeyword = txTokens.some((t) => exTokens.includes(t));
+
+    if (existing.source === "OPEN_FINANCE" && sameCard && dayDiff <= 2 && sameDesc) {
+      // Atualiza externalId silenciosamente quando Pluggy transita PENDING -> POSTED com novo ID.
+      if (existing.externalId !== tx.id) {
+        await prisma.transaction
+          .update({ where: { id: existing.id }, data: { externalId: tx.id } })
+          .catch(() => {});
+        existing.externalId = tx.id;
+      }
+      existingIds.add(tx.id);
+      return "duplicate";
+    }
+
+    if (existing.source !== "OPEN_FINANCE" && (sameCard || sharedKeyword)) {
+      // Já foi lançado manualmente pelo usuário (ex.: Google AI Pro) — evita duplicidade!
+      existingIds.add(tx.id);
+      return "duplicate";
+    }
+  }
 
   const suggested = suggestCategory(`${description} ${tx.category ?? ""}`);
   const categoryId = categoryMap.get(suggested.name) ?? null;
@@ -350,27 +432,26 @@ async function importTransaction(
   );
   const kind = isPix ? "PIX_CREDIT" : "EXPENSE";
 
-  // Na Pluggy, cada parcela mensal de cartão chega como transação própria (com o valor da parcela).
-  // Importamos como 1x no mês correspondente para não dividir o valor novamente nem duplicar nos meses seguintes.
   const instNum = tx.creditCardMetadata?.installmentNumber;
   const instTotal = tx.creditCardMetadata?.totalInstallments;
   const parcelNote =
     instTotal && instTotal > 1
       ? ` · parcela ${instNum ?? "?"} de ${instTotal}`
       : "";
+  const statusNote = (tx.status || "").toUpperCase() === "PENDING" ? " · fatura aberta" : "";
 
-  const notes = `Importado via Pluggy${parcelNote}${
+  const notes = `Importado via Pluggy${statusNote}${parcelNote}${
     tx.category ? ` · categoria original: ${tx.category}` : ""
   }`.slice(0, 500);
 
   try {
-    await prisma.transaction.create({
+    const createdRow = await prisma.transaction.create({
       data: {
         userId,
         description,
         kind,
-        amount: Math.round(Math.abs(tx.amount) * 100) / 100,
-        purchaseDate: new Date(tx.date || new Date().toISOString()),
+        amount,
+        purchaseDate,
         firstReferenceMonth,
         installmentsTotal: 1,
         ownership: "MINE",
@@ -382,13 +463,23 @@ async function importTransaction(
         notes,
         externalId: tx.id,
       },
+      select: {
+        id: true,
+        externalId: true,
+        description: true,
+        amount: true,
+        installmentsTotal: true,
+        purchaseDate: true,
+        cardId: true,
+        source: true,
+      },
     });
-    existingIds?.add(tx.id);
+    existingIds.add(tx.id);
+    recentTxs.push(createdRow);
     return "created";
   } catch (error) {
-    // Idempotência sob concorrência (ex.: webhook duplicado simultâneo).
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      existingIds?.add(tx.id);
+      existingIds.add(tx.id);
       return "duplicate";
     }
     throw error;
@@ -398,7 +489,7 @@ async function importTransaction(
 export type PluggySyncResult = {
   created: number;
   skipped: number;
-  pending: number;
+  pastBillSkipped: number;
   accounts: number;
   cards: number;
   errors: string[];
@@ -431,7 +522,7 @@ export async function syncPluggyItem(
         return {
           created: 0,
           skipped: 0,
-          pending: 0,
+          pastBillSkipped: 0,
           accounts: 0,
           cards: 0,
           errors: [],
@@ -448,34 +539,52 @@ export async function syncPluggyItem(
     throw new Error("Nenhuma conexão bancária encontrada. Conecte um banco primeiro.");
   }
 
-  // Segurança: só sincroniza itens vinculados a este usuário.
   const owned = await prisma.pluggyConnection.findMany({
     where: { userId, itemId: { in: itemIds } },
-    select: { itemId: true },
+    select: { itemId: true, connectorName: true },
   });
-  const ownedSet = new Set(owned.map((connection) => connection.itemId));
-  const unauthorized = itemIds.filter((id) => !ownedSet.has(id));
+  const ownedMap = new Map(owned.map((connection) => [connection.itemId, connection.connectorName]));
+  const unauthorized = itemIds.filter((id) => !ownedMap.has(id));
   if (unauthorized.length > 0) {
     throw new Error("Uma ou mais conexões não pertencem à sua conta.");
   }
 
-  const categories = await prisma.category.findMany({ select: { id: true, name: true } });
+  const [categories, activeMonth, recentTxs] = await Promise.all([
+    prisma.category.findMany({ select: { id: true, name: true } }),
+    getActiveMonthFor(userId),
+    prisma.transaction.findMany({
+      where: {
+        userId,
+        purchaseDate: { gte: new Date(Date.now() - 45 * 24 * 60 * 60 * 1000) },
+      },
+      select: {
+        id: true,
+        externalId: true,
+        description: true,
+        amount: true,
+        installmentsTotal: true,
+        purchaseDate: true,
+        cardId: true,
+        source: true,
+      },
+    }),
+  ]);
   const categoryMap = new Map(categories.map((category) => [category.name, category.id]));
-  const fromParts = brazilDateParts(new Date(Date.now() - 120 * 24 * 60 * 60 * 1000));
+  // Busca janela curta de 45 dias (suficiente para toda a fatura aberta sem carregar histórico antigo).
+  const fromParts = brazilDateParts(new Date(Date.now() - 45 * 24 * 60 * 60 * 1000));
   const from = `${fromParts.year}-${String(fromParts.month).padStart(2, "0")}-${String(fromParts.day).padStart(2, "0")}`;
 
   let created = 0;
   let skipped = 0;
-  let pending = 0;
+  let pastBillSkipped = 0;
   let cards = 0;
   let accountsTotal = 0;
   const errors: string[] = [];
 
   for (const currentId of itemIds) {
     try {
-      // Atualiza nome real do conector e status da conexão na Pluggy.
       let remoteStatus = "CONNECTED";
-      let remoteConnectorName: string | undefined;
+      let remoteConnectorName: string | undefined = ownedMap.get(currentId) || undefined;
       try {
         const remoteItem = await fetchPluggyItem(currentId);
         if (remoteItem.connector?.name) {
@@ -492,16 +601,14 @@ export async function syncPluggyItem(
       accountsTotal += accounts.length;
 
       for (const account of accounts) {
-        // Importa ESTRITAMENTE contas do tipo cartão de crédito (ignora conta corrente / débito).
         if (!isCreditCardAccount(account)) continue;
 
-        const card = await resolveCard(userId, account);
+        const card = await resolveCard(userId, account, remoteConnectorName);
         if (card) cards += 1;
 
         const transactions = await listTransactions(account.id, from);
         if (transactions.length === 0) continue;
 
-        // Pré-carrega externalIds existentes em uma única query (elimina N+1).
         const externalIds = transactions.map((tx) => tx.id).filter(Boolean);
         const existingRows = await prisma.transaction.findMany({
           where: { userId, externalId: { in: externalIds } },
@@ -512,9 +619,17 @@ export async function syncPluggyItem(
         );
 
         for (const tx of transactions) {
-          const outcome = await importTransaction(userId, tx, card, categoryMap, existingSet);
+          const outcome = await importTransaction(
+            userId,
+            tx,
+            card,
+            categoryMap,
+            activeMonth,
+            existingSet,
+            recentTxs,
+          );
           if (outcome === "created") created += 1;
-          else if (outcome === "pending") pending += 1;
+          else if (outcome === "past_bill") pastBillSkipped += 1;
           else skipped += 1;
         }
       }
@@ -545,11 +660,11 @@ export async function syncPluggyItem(
     data: {
       userId,
       action: "PLUGGY_SYNC",
-      detail: `${itemIds.length} item(s) | ${created} criadas | ${pending} pendentes | ${skipped} ignoradas | ${accountsTotal} contas`,
+      detail: `${itemIds.length} item(s) | fatura>=${activeMonth} | ${created} criadas | ${pastBillSkipped} faturas anteriores | ${skipped} ignoradas/duplicadas | ${accountsTotal} contas`,
     },
   });
 
-  return { created, skipped, pending, accounts: accountsTotal, cards, errors };
+  return { created, skipped, pastBillSkipped, accounts: accountsTotal, cards, errors };
 }
 
 /** Cron: sincroniza todas as conexões de todos os usuários (isolando falhas por usuário). */
