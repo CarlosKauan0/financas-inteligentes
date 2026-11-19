@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { loginAction } from "@/lib/auth-actions";
 import { SubmitButton } from "@/components/forms";
+import { GoogleLoginButton } from "@/components/GoogleLoginButton";
 import { isAuthDisabled } from "@/lib/auth";
 import { getCurrentUser } from "@/lib/session";
 import { safeInternalPath } from "@/lib/security";
@@ -37,7 +38,6 @@ export default async function LoginPage({
   const error = params.erro ? ERRORS[params.erro] ?? "Não foi possível entrar." : null;
   const success = params.ok ? OKS[params.ok] ?? null : null;
   const googleEnabled = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
-  const googleHref = `/api/auth/google/start?next=${encodeURIComponent(next)}`;
 
   return (
     <div className="flex min-h-screen items-center justify-center px-4 py-10">
@@ -103,9 +103,7 @@ export default async function LoginPage({
         </form>
 
         {googleEnabled ? (
-          <a href={googleHref} className="btn-ghost mt-3 flex w-full items-center justify-center gap-2">
-            <span className="text-base">G</span> Entrar com Google
-          </a>
+          <GoogleLoginButton next={next} />
         ) : (
           <p className="mt-3 rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2 text-center text-[10px] text-slate-500">
             Login com Google indisponível: configure <code>GOOGLE_CLIENT_ID</code> e{" "}

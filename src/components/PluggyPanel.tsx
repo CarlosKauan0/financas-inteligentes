@@ -78,15 +78,36 @@ export default function PluggyPanel({
 
       if (!(window as PluggyWindow).PluggyConnect) {
         setMessage("Carregando ambiente seguro do Open Finance...");
-        await new Promise<void>((resolve, reject) => {
-          const script = document.createElement("script");
-          script.src = "https://cdn.pluggy.ai/pluggy-connect/v1/pluggy-connect.js";
-          script.async = true;
-          script.onload = () => resolve();
-          script.onerror = () =>
-            reject(new Error("Falha ao carregar o widget do Open Finance. Verifique sua conexão."));
-          document.body.appendChild(script);
-        });
+        const sdkUrls = [
+          "https://cdn.pluggy.ai/pluggy-connect/v2.11.0/pluggy-connect.js",
+          "https://cdn.pluggy.ai/pluggy-connect/v2.8.2/pluggy-connect.js",
+          "https://cdn.pluggy.ai/pluggy-connect/v2.5.0/pluggy-connect.js",
+        ];
+        let loaded = false;
+        for (const src of sdkUrls) {
+          try {
+            await new Promise<void>((resolve, reject) => {
+              const script = document.createElement("script");
+              script.src = src;
+              script.async = true;
+              script.onload = () => resolve();
+              script.onerror = () => {
+                script.remove();
+                reject(new Error(`Falha ao carregar ${src}`));
+              };
+              document.body.appendChild(script);
+            });
+            if ((window as PluggyWindow).PluggyConnect) {
+              loaded = true;
+              break;
+            }
+          } catch {
+            // Tenta a próxima versão estável no CDN da Pluggy
+          }
+        }
+        if (!loaded) {
+          throw new Error("Falha ao carregar o widget do Open Finance. Verifique sua conexão.");
+        }
       }
 
       setMessage("Abrindo janela de seleção de bancos...");

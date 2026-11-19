@@ -30,6 +30,9 @@ export async function GET(request: Request) {
       formatted: {
         faturaTotal: brl(data.summary.faturaTotal),
         minhaParteTotal: brl(data.summary.minhaParteTotal),
+        aReceberPendente: brl(data.summary.aReceberPendente),
+        aReceberTotal: brl(data.summary.aReceberTotal),
+        saldoLiquido: brl(data.summary.saldoLiquido),
         saldoProjetado: brl(data.summary.saldoProjetado),
       },
     },

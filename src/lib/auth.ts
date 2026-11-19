@@ -92,6 +92,42 @@ export async function verifySessionToken(
   return { userId, sessionVersion, expires: expiration };
 }
 
+/**
+ * Ticket HMAC de curta duração (2 min) para transferir a sessão do login Google
+ * do navegador externo (Chrome) de volta para o WebView do APK Android via deep link.
+ */
+export async function createAppHandoffTicket(
+  userId: string,
+  sessionVersion = 0,
+  ttlMs = 2 * 60 * 1000,
+): Promise<string> {
+  if (!userId || userId.includes(".")) throw new Error("userId inválido para ticket.");
+  const expires = Date.now() + ttlMs;
+  const payload = `app1.${userId}.${Math.max(0, Math.trunc(sessionVersion))}.${expires}`;
+  return `${payload}.${await hmac(payload, getSessionSecret())}`;
+}
+
+export async function verifyAppHandoffTicket(
+  ticket: string | undefined | null,
+): Promise<SessionPayload | null> {
+  if (!ticket) return null;
+  const parts = ticket.split(".");
+  if (parts.length !== 5) return null;
+  const [version, userId, versionRaw, expiresRaw, signature] = parts;
+  if (version !== "app1" || !userId || !versionRaw || !expiresRaw || !signature) return null;
+  if (!/^[A-Za-z0-9_-]{6,64}$/.test(userId)) return null;
+
+  const expiration = Number(expiresRaw);
+  const sessionVersion = Number(versionRaw);
+  if (!Number.isFinite(expiration) || expiration < Date.now()) return null;
+  if (!Number.isFinite(sessionVersion) || sessionVersion < 0) return null;
+
+  const expected = await hmac(`${version}.${userId}.${versionRaw}.${expiresRaw}`, getSessionSecret());
+  if (!safeEqual(signature, expected)) return null;
+
+  return { userId, sessionVersion, expires: expiration };
+}
+
 export function isAuthDisabled(): boolean {
   return process.env.AUTH_DISABLED === "true" && process.env.NODE_ENV !== "production";
 }

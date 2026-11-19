@@ -141,3 +141,14 @@ test("pluggy: reconhece cartões de crédito com type CREDIT + subtype CREDIT_CA
   assert.equal(pluggy.isCreditCardAccount({ type: "BANK", subtype: "CHECKING_ACCOUNT" }), false);
   assert.equal(pluggy.isCreditCardAccount({ type: "BANK", subtype: "SAVINGS_ACCOUNT" }), false);
 });
+
+test("app-handoff: ticket de retorno APK é válido, rejeita adulteração e expiração", async () => {
+  const ticket = await auth.createAppHandoffTicket("user_abc123", 2);
+  const payload = await auth.verifyAppHandoffTicket(ticket);
+  assert.ok(payload);
+  assert.equal(payload?.userId, "user_abc123");
+  assert.equal(payload?.sessionVersion, 2);
+  assert.equal(await auth.verifyAppHandoffTicket(`${ticket}x`), null);
+  const expired = await auth.createAppHandoffTicket("user_abc123", 2, -1000);
+  assert.equal(await auth.verifyAppHandoffTicket(expired), null);
+});

@@ -1,12 +1,12 @@
 /** @type {import('next').NextConfig} */
 const cspDirectives = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://cdn.pluggy.ai",
-  "style-src 'self' 'unsafe-inline'",
+  "script-src 'self' 'unsafe-inline' https://cdn.pluggy.ai https://connect.pluggy.ai",
+  "style-src 'self' 'unsafe-inline' https://cdn.pluggy.ai https://connect.pluggy.ai",
   "img-src 'self' data: blob: https:",
-  "font-src 'self' data:",
-  "connect-src 'self' https://api.pluggy.ai https://cdn.pluggy.ai https://connect.pluggy.ai",
-  "frame-src 'self' https://connect.pluggy.ai https://cdn.pluggy.ai",
+  "font-src 'self' data: https:",
+  "connect-src 'self' https://api.pluggy.ai https://cdn.pluggy.ai https://connect.pluggy.ai https://*.pluggy.ai",
+  "frame-src 'self' https://connect.pluggy.ai https://cdn.pluggy.ai https://*.pluggy.ai",
   "frame-ancestors 'self'",
   "base-uri 'self'",
   "form-action 'self' https://accounts.google.com",

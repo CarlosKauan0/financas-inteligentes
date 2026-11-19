@@ -58,6 +58,7 @@ const PUBLIC_ROUTES = new Set([
   "src/app/api/admin/seed-categories/route.ts",
   "src/app/api/auth/google/start/route.ts",
   "src/app/api/auth/google/callback/route.ts",
+  "src/app/api/auth/app-exchange/route.ts",
 ]);
 
 check("rotas de API exigem sessão ou segredo explícito", () => {

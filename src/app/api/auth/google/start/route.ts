@@ -11,6 +11,7 @@ const COOKIE_PATH = "/api/auth/google";
 export async function GET(request: NextRequest) {
   const origin = request.nextUrl.origin;
   const next = safeInternalPath(request.nextUrl.searchParams.get("next"), "/");
+  const fromApp = request.nextUrl.searchParams.get("app") === "1";
 
   if (!googleConfigured()) {
     return NextResponse.redirect(new URL("/login?erro=google-nao-configurado", origin));
@@ -35,5 +36,6 @@ export async function GET(request: NextRequest) {
   response.cookies.set("fin_oauth_verifier", verifier, cookieOptions);
   response.cookies.set("fin_oauth_nonce", nonce, cookieOptions);
   response.cookies.set("fin_oauth_next", next, cookieOptions);
+  response.cookies.set("fin_oauth_app", fromApp ? "1" : "0", cookieOptions);
   return response;
 }

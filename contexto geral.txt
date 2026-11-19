@@ -468,4 +468,27 @@ Performance Prisma/Supabase, Frontend/Mobile/Capacitor e Qualidade de Código).
   scripts/backup-db.ts atualizado para incluir User e PluggyConnection sem SQL bruto.
 - Obs. APK/Capacitor: Login com Google em WebView nativa pode esbarrar em disallowed_useragent
   do Google — para uso no APK recomenda-se login por e-mail/senha ou integrar @capacitor/browser.
+
+8.5 PLUGGY WIDGET v2, LOGIN GOOGLE NO APK E WIDGET NATIVO ANDROID (19/11/2026)
+--------------------------------------------------------------------------------
+- Pluggy Connect Widget corrigido (src/components/PluggyPanel.tsx + next.config.mjs):
+  * URL antiga v1/pluggy-connect.js retornava HTTP 404. Atualizado para CDN v2.11.0
+    (com fallback v2.8.2 e v2.5.0) e CSP ajustada para *.pluggy.ai.
+- Coexistência E-mail/Senha + Google:
+  * Primeiro cadastro com SETUP_TOKEN já grava emailVerified=true.
+  * Callback Google preserva passwordHash quando emailVerified=true ou quando o usuário já
+    está logado na mesma conta; contas só-Google podem definir senha em /config para coexistir.
+- Login com Google retornando automaticamente para o APK Android:
+  * MainActivity expõe bridge FinancasNative.openGoogleLogin(url) -> abre Chrome direto em
+    /api/auth/google/start?app=1 (garantindo cookies OAuth no Chrome).
+  * Callback emite ticket HMAC curto (2 min) via createAppHandoffTicket() e redireciona para
+    deep link financasinteligentes://auth?ticket=...&next=...
+  * MainActivity intercepta o deep link em onCreate/onNewIntent e carrega /api/auth/app-exchange
+    no WebView do APK, gravando fin_session HttpOnly dentro do app.
+- Widget nativo para Tela Inicial Android (FinancasWidgetProvider.java + widget_financas.xml):
+  * Redimensionável horizontal e verticalmente (2x1, 2x2, 3x2, 4x2, 4x3, 5x3+) via
+    onAppWidgetOptionsChanged.
+  * Mostra Saldo Real do Bolso (destaque principal), A Receber Pendente, Faturas Brutas,
+    Sua Parte e Fluxo no Banco, sincronizando via GET /api/summary com o cookie de sessão do app.
+  * Atualização automática a cada 30 min, ao sair/retomar o app e via botão ↻ no widget.
 ================================================================================

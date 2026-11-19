@@ -107,7 +107,7 @@ export async function registerAction(formData: FormData) {
   let user;
   try {
     user = await prisma.user.create({
-      data: { email, name, passwordHash, emailVerified: false },
+      data: { email, name, passwordHash, emailVerified: userCount === 0 },
       select: { id: true, sessionVersion: true },
     });
   } catch (err) {
