@@ -132,12 +132,19 @@ D) VIRADA DO MÊS (ROLLOVER):
    - Corrigido bug em updateTransactionAction que causava tela preta / erro 500 quando a categoria era "Sem categoria" ("none").
    - Eliminados TODOS os revalidatePath("/", "layout") remanescentes em favor de revalidateApp() específico, evitando travamentos.
    - Proteção completa com try/catch e preservação de NEXT_REDIRECT em todas as Server Actions críticas.
+   - Otimização Mobile e APK:
+     * Adicionado suporte a safe-area insets no header superior (notches) e navegação inferior.
+     * Corrigido vazamento de largura horizontal na aba Consultor e Simulator com overflow-x: hidden.
+     * Card principal do Dashboard reformulado para priorizar o Saldo Real do Bolso (+R$ 41,26)
+       e contextualizar o Fluxo Imediato de Caixa no banco (-R$ 1.727,27) sem causar alarmismo.
+     * Compilação do APK Android via Capacitor e Gradle com sincronização automática do site.
 
 --------------------------------------------------------------------------------
 6. GUIA PARA NOVOS AGENTES / DESENVOLVEDORES
 --------------------------------------------------------------------------------
 - Para rodar checagens de tipos: cmd /c "npx tsc --noEmit" (no Windows/PowerShell)
 - Para testar build de produção: cmd /c "npx next build"
+- Para gerar novo APK Android: cmd /c "node scripts/build-apk.mjs"
 - Para criar/ajustar migrações: cmd /c "npx prisma db push"
 - NUNCA reintroduza 'revalidatePath("/", "layout")'; use sempre 'revalidateApp()'.
 - Sempre use <input type="text" inputMode="decimal"> para moedas e formate com round2() ou numberFrom(),

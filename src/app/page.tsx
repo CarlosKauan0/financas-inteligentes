@@ -194,26 +194,36 @@ export default async function DashboardPage({
           <div className="relative panel-pad">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <p className="stat-label">💵 Saldo líquido do mês</p>
+                <div className="flex items-center gap-2">
+                  <p className="stat-label text-mint">💵 Saldo Real do Seu Bolso</p>
+                  <span className="text-[10px] text-slate-500 font-normal">
+                    (sua renda − seus gastos reais)
+                  </span>
+                </div>
                 <p
                   className={`tnum mt-1 text-[32px] font-black leading-none tracking-tight sm:text-4xl ${
-                    summary.saldoLiquido >= 0 ? "text-mint" : "text-coral"
+                    summary.saldoProjetado >= 0 ? "text-mint" : "text-coral"
                   }`}
                 >
-                  {brl(summary.saldoLiquido)}
+                  {brl(summary.saldoProjetado)}
                 </p>
-                <p className="mt-2 max-w-md text-[10px] leading-relaxed text-slate-500">
-                  Renda {brl(summary.incomeBaseline)} + recebidos {brl(summary.aReceberPago)} − faturas{" "}
-                  {brl(summary.faturaTotal)} − avulsos {brl(summary.avulsosTotal)}
+                <p className="mt-2 max-w-md text-[11px] leading-relaxed text-slate-400">
+                  Renda {brl(summary.incomeBaseline)} − sua parte nas despesas {brl(summary.minhaParteTotal)} ={" "}
+                  <strong className={summary.saldoProjetado >= 0 ? "text-mint" : "text-coral"}>
+                    sobra {brl(summary.saldoProjetado)}
+                  </strong>
                 </p>
               </div>
               <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-right">
-                <p className="stat-label">Se todos pagarem</p>
-                <p className="tnum mt-0.5 text-lg font-bold text-slate-100">
-                  {brl(summary.saldoProjetado)}
+                <p className="stat-label text-sun">Fluxo Imediato no Banco</p>
+                <p className={`tnum mt-0.5 text-base font-bold ${summary.saldoLiquido >= 0 ? "text-mint" : "text-coral"}`}>
+                  {brl(summary.saldoLiquido)}
                 </p>
-                <p className="mt-1 text-[10px] text-slate-500">
-                  Falta receber {brl(summary.aReceberPendente)}
+                <p className="mt-1 text-[10px] text-slate-400">
+                  Faturas cheias: {brl(summary.faturaTotal)}
+                </p>
+                <p className="text-[9px] text-slate-500">
+                  {summary.aReceberPendente > 0 ? `Aguardando ${brl(summary.aReceberPendente)} de terceiros` : "Todos já pagaram ✅"}
                 </p>
               </div>
             </div>
@@ -223,7 +233,7 @@ export default async function DashboardPage({
                 🧠 Posso gastar?
               </Link>
               <Link href="/receber" className="btn-ghost">
-                💰 Cobrar terceiros
+                💰 Cobrar terceiros ({brl(summary.aReceberPendente)} pendente)
               </Link>
               {data.pendingTriage > 0 && (
                 <Link href="/inbox" className="btn-ghost border-sun/30 bg-sun/10 text-sun">

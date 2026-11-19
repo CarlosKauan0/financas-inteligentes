@@ -116,14 +116,14 @@ export default async function ConsultorPage({
 
         <AiInsightsPanel month={data.month} hasKey={hasKey} />
 
-        <section className="panel panel-pad">
+        <section className="panel panel-pad overflow-hidden">
           <SectionTitle
             emoji="📅"
             title="Mapa de alívio de fatura"
             subtitle="Quando as parcelas atuais terminam e quanto liberam (inclui terceiros, pois ocupam limite)."
           />
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[480px] border-collapse text-[11px]">
+          <div className="overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0">
+            <table className="w-full min-w-[440px] border-collapse text-[11px]">
               <thead>
                 <tr className="text-left text-[9px] uppercase tracking-wide text-slate-500">
                   <th className="pb-2 font-semibold">Mês</th>

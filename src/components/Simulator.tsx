@@ -65,8 +65,8 @@ export default function Simulator({
   const hasAmount = amount > 0;
 
   return (
-    <div className="space-y-4">
-      <section className="panel panel-pad">
+    <div className="space-y-4 max-w-full overflow-hidden">
+      <section className="panel panel-pad overflow-hidden">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="flex items-center gap-2 text-sm font-bold text-slate-100">
@@ -186,7 +186,7 @@ export default function Simulator({
       </section>
 
       {hasAmount && (
-        <section className="panel panel-pad">
+        <section className="panel panel-pad overflow-hidden">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h2 className="text-sm font-bold text-slate-100">📅 Qual o melhor mês para comprar?</h2>
@@ -222,12 +222,12 @@ export default function Simulator({
             <p className="mb-2 text-[10px] font-bold uppercase tracking-wide text-slate-500">
               Alívio de fatura futura — sua parte por mês
             </p>
-            <div className="flex h-32 items-end gap-1">
+            <div className="flex h-32 items-end gap-1 overflow-x-auto no-scrollbar pb-1">
               {projection.map((point) => {
                 const value = point.minhaParte;
                 const isBest = point.month === best.recommendation.month;
                 return (
-                  <div key={point.month} className="group flex h-full flex-1 flex-col items-center justify-end gap-1">
+                  <div key={point.month} className="group flex h-full flex-1 min-w-[20px] flex-col items-center justify-end gap-1">
                     <span className="text-[8px] font-semibold text-slate-500 opacity-0 transition group-hover:opacity-100">
                       {brl(value)}
                     </span>
@@ -282,14 +282,14 @@ export default function Simulator({
         </section>
       )}
 
-      <section className="panel panel-pad">
+      <section className="panel panel-pad overflow-hidden">
         <h2 className="text-sm font-bold text-slate-100">📈 Fôlego do mês</h2>
         <p className="mt-0.5 text-[11px] text-slate-500">
           Quanto sobra da renda após sua parte das faturas em cada mês projetado.
         </p>
-        <div className="mt-3 flex h-24 items-end gap-1">
+        <div className="mt-3 flex h-24 items-end gap-1 overflow-x-auto no-scrollbar pb-1">
           {projection.map((point) => (
-            <div key={point.month} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
+            <div key={point.month} className="flex h-full flex-1 min-w-[20px] flex-col items-center justify-end gap-1">
               <div
                 className={`w-full max-w-[18px] rounded-t ${point.freeCash >= 0 ? "bg-mint/50" : "bg-coral/60"}`}
                 style={{ height: `${Math.max(3, (Math.abs(point.freeCash) / maxFree) * 100)}%` }}
