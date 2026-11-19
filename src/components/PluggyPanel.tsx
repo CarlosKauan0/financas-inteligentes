@@ -49,7 +49,7 @@ export default function PluggyPanel({
     const skipped = payload.skipped ?? 0;
     const past = payload.pastBillSkipped ?? 0;
     const parts = [`${created} nova(s) na fatura atual`];
-    if (past > 0) parts.push(`${past} de faturas anteriores ignorada(s)`);
+    if (past > 0) parts.push(`${past} de outras faturas ignorada(s)`);
     if (skipped > 0) parts.push(`${skipped} já existente(s)`);
     return parts.join(" · ");
   }

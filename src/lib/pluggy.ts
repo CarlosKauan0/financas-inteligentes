@@ -377,8 +377,8 @@ async function importTransaction(
   const firstReferenceMonth = firstMonthOf(tx, card?.closingDay);
   if (!firstReferenceMonth) return "ignored";
 
-  // Só envia para a Triagem compras da fatura atual (activeMonth) em diante — nunca faturas passadas!
-  if (firstReferenceMonth < activeMonth) return "past_bill";
+  // Só envia para a Triagem compras da fatura atual (activeMonth) — nunca faturas passadas nem futuras!
+  if (firstReferenceMonth !== activeMonth) return "past_bill";
 
   const amount = Math.round(Math.abs(tx.amount) * 100) / 100;
   const purchaseDate = new Date(tx.date || new Date().toISOString());
@@ -660,7 +660,7 @@ export async function syncPluggyItem(
     data: {
       userId,
       action: "PLUGGY_SYNC",
-      detail: `${itemIds.length} item(s) | fatura>=${activeMonth} | ${created} criadas | ${pastBillSkipped} faturas anteriores | ${skipped} ignoradas/duplicadas | ${accountsTotal} contas`,
+      detail: `${itemIds.length} item(s) | fatura=${activeMonth} | ${created} criadas | ${pastBillSkipped} de outras faturas | ${skipped} ignoradas/duplicadas | ${accountsTotal} contas`,
     },
   });
 
