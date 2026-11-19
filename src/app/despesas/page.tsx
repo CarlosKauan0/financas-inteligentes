@@ -5,6 +5,7 @@ import { SubmitButton } from "@/components/forms";
 import { Badge, EmptyState, Progress, SectionTitle, Stat } from "@/components/ui";
 import { AiTextImport } from "@/components/AiTextImport";
 import { SmartAmountInput } from "@/components/SmartAmountInput";
+import { OwnershipSplitSelector } from "@/components/OwnershipSplitSelector";
 import { brl, cleanDescription, installmentLabel } from "@/lib/finance";
 import { addMonths, monthLabel } from "@/lib/months";
 import { getCategories, getDashboardData } from "@/lib/queries";
@@ -85,14 +86,11 @@ export default async function DespesasPage({
               <form action={createTransactionAction} className="space-y-3 border-t border-white/5 px-4 py-4 sm:px-5">
                 <input type="hidden" name="redirectTo" value={redirectTo} />
                 <input type="hidden" name="month" value={data.month} />
-                {/* Defaults ocultos para campos avançados */}
-                <input type="hidden" name="ownership" value="MINE" />
-                <input type="hidden" name="splitMinePercent" value="100" />
 
                 {/* Linha 1: Descrição */}
                 <label>
                   <span className="label">Descrição</span>
-                  <input name="description" required placeholder="Ex.: Fralda, Pix no crédito, Academia..." className="input" />
+                  <input name="description" required placeholder="Ex.: Placa de vídeo, Fralda, Ração, Calzone..." className="input" />
                 </label>
 
                 {/* Linha 2: Valor + Parcelas inteligente (calcula automático) */}
@@ -121,29 +119,21 @@ export default async function DespesasPage({
                   </label>
                 </div>
 
+                {/* Linha 4: Responsável e Divisão (Split) */}
+                <OwnershipSplitSelector persons={data.persons} />
+
                 {/* Opções avançadas recolhidas */}
                 <details className="group">
                   <summary className="cursor-pointer select-none text-[11px] text-slate-500 hover:text-slate-300 transition list-none flex items-center gap-1">
                     <span className="group-open:hidden">▶</span>
                     <span className="hidden group-open:inline">▼</span>
-                    Mais opções (pessoa que deve, categoria, split, observações)
+                    Mais opções (categoria manual, observações, recorrência)
                   </summary>
                   <div className="mt-3 grid grid-cols-2 gap-3">
-                    <label>
-                      <span className="label">Pessoa que deve (reembolsável)</span>
-                      <select name="personId" className="select" defaultValue="none">
-                        <option value="none">Minha despesa (não cobrar ninguém)</option>
-                        {data.persons.map((person) => (
-                          <option key={person.id} value={person.id}>
-                            {person.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      <span className="label">Categoria</span>
+                    <label className="col-span-2">
+                      <span className="label">Categoria (IA preenche automaticamente se vazio)</span>
                       <select name="categoryId" className="select" defaultValue="none">
-                        <option value="none">Sem categoria</option>
+                        <option value="none">✨ Automática (IA / Palavras-chave)</option>
                         {categories.map((category) => (
                           <option key={category.id} value={category.id}>
                             {category.emoji} {category.name}

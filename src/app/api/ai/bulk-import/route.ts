@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { buildPlan, cleanDescription } from "@/lib/finance";
 import { addMonths, currentMonthKey, isValidMonthKey } from "@/lib/months";
+import { resolveCategoryId } from "@/lib/categorize";
 import type { ParsedEntry } from "../import-text/route";
 
 export type BulkImportRequest = {
@@ -112,6 +113,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         const splitMinePercent = Math.min(100, Math.max(0, entry.splitMinePercent ?? 100));
 
         const cleanDesc = cleanDescription(entry.description, entry.personName);
+        const categoryId = await resolveCategoryId(prisma, cleanDesc || entry.description, kind);
 
         const transaction = await prisma.transaction.create({
           data: {
@@ -125,6 +127,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
             splitMinePercent,
             cardId: kind === "INCOME" ? null : cardId,
             personId,
+            categoryId,
             source: "MANUAL",
             status: "CONFIRMED",
             recurring: false,

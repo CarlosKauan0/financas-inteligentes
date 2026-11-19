@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "./prisma";
 import { buildPlan } from "./finance";
 import { addMonths, currentMonthKey, isValidMonthKey } from "./months";
+import { resolveCategoryId } from "./categorize";
 import { getActiveMonth } from "./queries";
 import { runRollover } from "./rollover";
 import {
@@ -181,14 +182,33 @@ export async function createTransactionAction(formData: FormData) {
   const cardRaw = text(formData.get("cardId"));
   const cardId = cardRaw && cardRaw !== "none" ? cardRaw : null;
   const categoryRaw = text(formData.get("categoryId"));
-  const categoryId = categoryRaw && categoryRaw !== "none" ? categoryRaw : null;
+  const categoryId = await resolveCategoryId(
+    prisma,
+    description,
+    kind,
+    categoryRaw && categoryRaw !== "none" ? categoryRaw : null,
+  );
+
   const ownershipInput = text(formData.get("ownership"));
-  const ownership = ["MINE", "THIRD", "SPLIT"].includes(ownershipInput)
-    ? ownershipInput
-    : personId
-      ? "THIRD"
-      : "MINE";
-  const splitMinePercent = clamp(numberFrom(formData.get("splitMinePercent"), 50), 0, 100);
+  let ownership: "MINE" | "THIRD" | "SPLIT" = "MINE";
+  if (!personId) {
+    ownership = "MINE";
+  } else if (ownershipInput === "SPLIT") {
+    ownership = "SPLIT";
+  } else if (ownershipInput === "MINE") {
+    ownership = "MINE";
+  } else {
+    ownership = "THIRD";
+  }
+
+  let splitMinePercent = 100;
+  if (ownership === "THIRD") {
+    splitMinePercent = 0;
+  } else if (ownership === "SPLIT") {
+    splitMinePercent = clamp(numberFrom(formData.get("splitMinePercent"), 50), 0, 100);
+  } else {
+    splitMinePercent = 100;
+  }
   const deferredToNext = bool(formData.get("deferredToNext"));
   const recurring = bool(formData.get("recurring"));
   if (deferredToNext && amountMode !== "installment") {
@@ -269,11 +289,27 @@ export async function updateTransactionAction(formData: FormData) {
   const cardRaw = text(formData.get("cardId"));
   const cardId = cardRaw && cardRaw !== "none" ? cardRaw : null;
   const categoryRaw = text(formData.get("categoryId"));
-  const categoryId = categoryRaw && categoryRaw !== "none" ? categoryRaw : null;
+  const categoryId = await resolveCategoryId(
+    prisma,
+    description,
+    kind,
+    categoryRaw && categoryRaw !== "none" ? categoryRaw : null,
+  );
   const ownershipInput = text(formData.get("ownership"));
-  const ownership = ["MINE", "THIRD", "SPLIT"].includes(ownershipInput)
-    ? ownershipInput
-    : transaction.ownership;
+  let ownership: "MINE" | "THIRD" | "SPLIT" = ["MINE", "THIRD", "SPLIT"].includes(ownershipInput)
+    ? (ownershipInput as "MINE" | "THIRD" | "SPLIT")
+    : (transaction.ownership as "MINE" | "THIRD" | "SPLIT");
+  if (!personId) {
+    ownership = "MINE";
+  }
+  let splitMinePercent = 100;
+  if (ownership === "THIRD") {
+    splitMinePercent = 0;
+  } else if (ownership === "SPLIT") {
+    splitMinePercent = clamp(numberFrom(formData.get("splitMinePercent"), transaction.splitMinePercent || 50), 0, 100);
+  } else {
+    splitMinePercent = 100;
+  }
 
   try {
     await prisma.$transaction(async (db) => {
@@ -286,7 +322,7 @@ export async function updateTransactionAction(formData: FormData) {
           firstReferenceMonth,
           installmentsTotal: kind === "INCOME" ? 1 : installmentsTotal,
           ownership,
-          splitMinePercent: clamp(numberFrom(formData.get("splitMinePercent"), transaction.splitMinePercent), 0, 100),
+          splitMinePercent,
           cardId: kind === "INCOME" ? null : cardId,
           personId,
           categoryId,
@@ -473,6 +509,24 @@ export async function togglePersonActiveAction(formData: FormData) {
   if (person) await prisma.person.update({ where: { id }, data: { active: !person.active } });
   revalidateApp();
   redirect("/config?ok=pessoa");
+}
+
+export async function updatePersonAction(formData: FormData) {
+  const id = text(formData.get("id"));
+  const name = text(formData.get("name"));
+  if (!id || !name) redirect("/config?erro=nome-obrigatorio");
+  await prisma.person.update({
+    where: { id },
+    data: {
+      name,
+      emoji: text(formData.get("emoji")) || "🟢",
+      color: text(formData.get("color")) || "#34d399",
+      kind: text(formData.get("kind")) === "RECURRING" ? "RECURRING" : "THIRD",
+      whatsapp: text(formData.get("whatsapp")) || null,
+    },
+  });
+  revalidateApp();
+  redirect("/config?ok=pessoa-atualizada");
 }
 
 export async function createCardAction(formData: FormData) {

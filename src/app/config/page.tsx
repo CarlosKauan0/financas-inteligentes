@@ -14,6 +14,7 @@ import {
   seedCategoriesAction,
   setActiveMonthAction,
   togglePersonActiveAction,
+  updatePersonAction,
   updateCardAction,
   updateProfileAction,
 } from "@/lib/actions";
@@ -153,23 +154,114 @@ export default async function ConfigPage({
             title="Pessoas e terceiros"
             subtitle={`${data.persons.filter((person) => person.active).length} ativos de ${data.persons.length}.`}
           />
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             {data.persons.map((person) => (
-              <div key={person.id} className="flex items-center justify-between gap-2 rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2">
-                <span className="flex items-center gap-2">
-                  <span className="text-sm">{person.emoji}</span>
-                  <span className="text-[12px] font-semibold text-slate-200">{person.name}</span>
-                  <Badge tone={person.kind === "RECURRING" ? "sun" : "default"}>
-                    {person.kind === "RECURRING" ? "receita fixa" : "terceiro"}
-                  </Badge>
-                  {!person.active && <Badge>inativo</Badge>}
-                </span>
-                <form action={togglePersonActiveAction}>
-                  <input type="hidden" name="id" value={person.id} />
-                  <SubmitButton className="btn-ghost btn-xs" pendingLabel="...">
-                    {person.active ? "Desativar" : "Reativar"}
-                  </SubmitButton>
-                </form>
+              <div
+                key={person.id}
+                className="rounded-xl border border-white/5 bg-white/[0.02] p-3 transition hover:border-white/10"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-xs"
+                      style={{
+                        backgroundColor: `${person.color}1a`,
+                        borderColor: `${person.color}55`,
+                        color: person.color,
+                      }}
+                    >
+                      {person.emoji}
+                    </span>
+                    <div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[13px] font-bold text-slate-100">{person.name}</span>
+                        <Badge tone={person.kind === "RECURRING" ? "sun" : "default"}>
+                          {person.kind === "RECURRING" ? "receita fixa" : "terceiro"}
+                        </Badge>
+                        {!person.active && <Badge>inativo</Badge>}
+                      </div>
+                      {person.whatsapp && (
+                        <p className="text-[10px] text-slate-500">WhatsApp: {person.whatsapp}</p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <details className="group">
+                      <summary className="btn-ghost btn-xs cursor-pointer list-none select-none">
+                        ✏️ Editar
+                      </summary>
+                      <form
+                        action={updatePersonAction}
+                        className="mt-3 grid gap-2 rounded-xl border border-white/10 bg-ink-950/90 p-3 sm:grid-cols-4"
+                      >
+                        <input type="hidden" name="id" value={person.id} />
+                        <label className="sm:col-span-2">
+                          <span className="label">Nome</span>
+                          <input
+                            name="name"
+                            defaultValue={person.name}
+                            required
+                            className="input py-1 text-xs"
+                          />
+                        </label>
+                        <label>
+                          <span className="label">Emoji</span>
+                          <input
+                            name="emoji"
+                            defaultValue={person.emoji}
+                            maxLength={4}
+                            className="input py-1 text-xs"
+                          />
+                        </label>
+                        <label>
+                          <span className="label">Tipo</span>
+                          <select
+                            name="kind"
+                            defaultValue={person.kind}
+                            className="select py-1 text-xs"
+                          >
+                            <option value="THIRD">Terceiro</option>
+                            <option value="RECURRING">Receita fixa</option>
+                          </select>
+                        </label>
+                        <label className="sm:col-span-2">
+                          <span className="label">WhatsApp (opcional)</span>
+                          <input
+                            name="whatsapp"
+                            defaultValue={person.whatsapp ?? ""}
+                            placeholder="+55..."
+                            className="input py-1 text-xs"
+                          />
+                        </label>
+                        <label>
+                          <span className="label">Cor</span>
+                          <input
+                            name="color"
+                            type="color"
+                            defaultValue={person.color}
+                            className="input h-[38px] p-1"
+                          />
+                        </label>
+                        <div className="flex items-end">
+                          <SubmitButton
+                            className="btn-primary btn-xs w-full"
+                            pendingLabel="Salvando..."
+                          >
+                            Salvar
+                          </SubmitButton>
+                        </div>
+                      </form>
+                    </details>
+
+                    <form action={togglePersonActiveAction}>
+                      <input type="hidden" name="id" value={person.id} />
+                      <SubmitButton className="btn-ghost btn-xs" pendingLabel="...">
+                        {person.active ? "Desativar" : "Reativar"}
+                      </SubmitButton>
+                    </form>
+                  </div>
+                </div>
               </div>
             ))}
           </div>

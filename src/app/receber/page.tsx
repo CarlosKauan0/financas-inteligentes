@@ -18,6 +18,117 @@ import { setPersonPaidAction, toggleInstallmentPaidAction } from "@/lib/actions"
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Valores a receber" };
 
+function MyShareCard({
+  items,
+  total,
+  cardsTotal,
+  avulsosTotal,
+  userName,
+  redirectTo,
+}: {
+  items: any[];
+  total: number;
+  cardsTotal: number;
+  avulsosTotal: number;
+  userName: string;
+  redirectTo: string;
+}) {
+  return (
+    <article className="panel overflow-hidden border-mint/20 bg-gradient-to-b from-mint/[0.04] to-transparent">
+      <div className="panel-pad">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-mint/40 bg-mint/15 text-sm font-black text-mint">
+              ⭐
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h3 className="truncate text-sm font-bold text-slate-100">
+                  Minha Parte ({userName || "Você"})
+                </h3>
+                <Badge tone="mint">seu custo real</Badge>
+              </div>
+              <p className="mt-0.5 text-[10px] text-slate-400">
+                {items.length} item(ns) sob sua responsabilidade · Cartões: {brl(cardsTotal)}
+                {avulsosTotal > 0 ? ` · Avulsos: ${brl(avulsosTotal)}` : ""}
+              </p>
+            </div>
+          </div>
+          <div className="text-right">
+            <p className="stat-label">Sua parte total</p>
+            <p className="tnum text-lg font-extrabold text-mint">{brl(total)}</p>
+            <p className="text-[10px] text-slate-500">sai do seu bolso</p>
+          </div>
+        </div>
+      </div>
+
+      <div className="divide-y divide-white/5 border-t border-white/5">
+        {items.length === 0 ? (
+          <p className="px-4 py-3 text-xs text-slate-500">Você não tem gastos registrados para si neste mês.</p>
+        ) : (
+          items.map((inst) => {
+            const isSplit = inst.thirdAmount > 0;
+            const categoryEmoji = inst.transaction.category?.emoji;
+            const emoji =
+              categoryEmoji && categoryEmoji !== "📦"
+                ? categoryEmoji
+                : inst.transaction.kind === "PIX_CREDIT"
+                ? "💙"
+                : "💳";
+
+            return (
+              <div
+                key={inst.id}
+                className="flex items-center gap-3 px-3 py-2 transition hover:bg-white/[0.02] sm:px-4"
+              >
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.02] text-xs">
+                  {emoji}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-1.5 text-[12px] text-slate-200">
+                    <span className="truncate font-semibold">
+                      {cleanDescription(inst.transaction.description)}
+                    </span>
+                    {isSplit && (
+                      <Badge tone="lilac">
+                        Split {inst.transaction.splitMinePercent}% seu /{" "}
+                        {100 - inst.transaction.splitMinePercent}%{" "}
+                        {inst.transaction.person?.name ?? "terceiro"}
+                      </Badge>
+                    )}
+                    {inst.transaction.kind === "PIX_CREDIT" && <Badge tone="lilac">Pix crédito</Badge>}
+                  </p>
+                  <p className="mt-0.5 text-[10px] text-slate-400">
+                    {inst.transaction.card?.name
+                      ? `Cartão ${inst.transaction.card.name}`
+                      : "Gasto avulso"}
+                    {inst.total > 1 ? ` · parcela ${inst.number} de ${inst.total}` : ""}
+                    {isSplit ? ` · compra total ${brl(inst.amount)}` : ""}
+                  </p>
+                </div>
+                <div className="shrink-0 flex items-center gap-2">
+                  <div className="text-right">
+                    <p className="tnum text-[13px] font-bold text-mint">
+                      {brl(inst.mineAmount)}
+                    </p>
+                  </div>
+                  <Link
+                    href={`/lancamento/${inst.transactionId}?voltar=${encodeURIComponent(redirectTo)}`}
+                    className="p-1 text-slate-500 hover:text-slate-200 transition text-[11px]"
+                    title="Editar lançamento"
+                  >
+                    ✏️
+                  </Link>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+    </article>
+  );
+}
+
 function PersonCard({
   person,
   month,
@@ -206,6 +317,24 @@ export default async function ReceberPage({
           cards={[]}
           persons={summary.people.map((p) => ({ id: p.person.id, name: p.person.name }))}
         />
+
+        {/* Card de Gastos do Usuário (Sua Parte) */}
+        <MyShareCard
+          items={summary.myExpenses}
+          total={summary.minhaParteTotal}
+          cardsTotal={summary.minhaParteCartoes}
+          avulsosTotal={summary.minhaParteAvulsos}
+          userName={data.profile.name}
+          redirectTo={redirectTo}
+        />
+
+        <div className="pt-2">
+          <SectionTitle
+            emoji="👥"
+            title="Cobranças de Terceiros"
+            subtitle={`${summary.people.length} pessoa(s) com débitos neste mês.`}
+          />
+        </div>
 
         {summary.people.length === 0 ? (
           <EmptyState

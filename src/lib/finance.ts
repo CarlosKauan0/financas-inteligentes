@@ -224,6 +224,7 @@ export type MonthSummary = {
   thirdRiskPercent: number;
   cards: CardSummary[];
   people: PersonReceivable[];
+  myExpenses: InstLite[];
   avulsos: InstLite[];
   myAvulsos: InstLite[];
   thirdAvulsos: InstLite[];
@@ -395,6 +396,7 @@ export function summarizeMonth(
     thirdRiskPercent: incomeBaseline > 0 ? round2((terceirosCartoes / incomeBaseline) * 100) : 0,
     cards: cardList,
     people,
+    myExpenses: expenses.filter((i) => i.mineAmount > 0),
     avulsos,
     myAvulsos: avulsos.filter((i) => i.mineAmount > 0),
     thirdAvulsos: avulsos.filter((i) => i.thirdAmount > 0),
