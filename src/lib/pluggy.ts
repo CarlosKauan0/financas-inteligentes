@@ -185,11 +185,12 @@ async function listAccounts(itemId: string): Promise<PluggyAccount[]> {
 
 /**
  * Busca transações em `GET /v2/transactions` usando paginação por cursor (`next`),
- * sem `pageSize` (removido na v2) e com proteção contra loop infinito.
+ * sem `pageSize` nem `from` (removidos na v2), filtrando a janela de dias em memória
+ * e com proteção contra loop infinito.
  */
-async function listTransactions(accountId: string, from: string): Promise<PluggyTransaction[]> {
+async function listTransactions(accountId: string, cutoffIsoDate: string): Promise<PluggyTransaction[]> {
   const all: PluggyTransaction[] = [];
-  let nextPath: string | null = `/v2/transactions?${new URLSearchParams({ accountId, from }).toString()}`;
+  let nextPath: string | null = `/v2/transactions?${new URLSearchParams({ accountId }).toString()}`;
   const seenPaths = new Set<string>();
 
   for (let guard = 0; guard < 20 && nextPath; guard += 1) {
@@ -199,7 +200,12 @@ async function listTransactions(accountId: string, from: string): Promise<Pluggy
     const payload: { results?: PluggyTransaction[]; next?: string | null } =
       await pluggyFetch<{ results?: PluggyTransaction[]; next?: string | null }>(nextPath);
     const results = payload.results ?? [];
-    all.push(...results);
+    for (const tx of results) {
+      const txDay = (tx.date || "").slice(0, 10);
+      if (!txDay || txDay >= cutoffIsoDate) {
+        all.push(tx);
+      }
+    }
 
     const rawNext: string | null = payload.next?.trim() || null;
     if (!rawNext || results.length === 0) break;
@@ -212,7 +218,7 @@ async function listTransactions(accountId: string, from: string): Promise<Pluggy
     } else if (rawNext.startsWith("?")) {
       nextPath = `/v2/transactions${rawNext}`;
     } else {
-      nextPath = `/v2/transactions?${new URLSearchParams({ accountId, from, after: rawNext }).toString()}`;
+      nextPath = `/v2/transactions?${new URLSearchParams({ accountId, after: rawNext }).toString()}`;
     }
   }
 

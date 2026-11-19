@@ -14,7 +14,7 @@ export async function claimLegacyData(userId: string): Promise<boolean> {
 
   return prisma.$transaction(async (tx) => {
     if (isPostgres) {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(918273645)`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(918273645)`;
     }
 
     const users = await tx.user.findMany({ select: { id: true }, take: 2 });
@@ -26,9 +26,13 @@ export async function claimLegacyData(userId: string): Promise<boolean> {
     await tx.monthlyCycle.updateMany({ where: { userId: null }, data: { userId } });
     await tx.auditLog.updateMany({ where: { userId: null }, data: { userId } });
 
-    // Perfil legado (id "me"): associa ao primeiro usuário.
+    // Perfil legado (id "me"): associa ao primeiro usuário (removendo eventual perfil vazio criado antes).
     const legacyProfiles = await tx.userProfile.findMany({ where: { userId: null } });
     if (legacyProfiles.length > 0) {
+      const existingProfile = await tx.userProfile.findUnique({ where: { userId } });
+      if (existingProfile && existingProfile.id !== legacyProfiles[0]!.id) {
+        await tx.userProfile.delete({ where: { id: existingProfile.id } });
+      }
       await tx.userProfile.update({ where: { id: legacyProfiles[0]!.id }, data: { userId } });
     }
 

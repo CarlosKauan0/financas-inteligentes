@@ -422,8 +422,14 @@ Performance Prisma/Supabase, Frontend/Mobile/Capacitor e Qualidade de Código).
 - Filtro de cartão de crédito corrigido (isCreditCardAccount):
   * Reconhece type === "CREDIT" + subtype === "CREDIT_CARD" (padrão oficial Pluggy).
 - Paginação GET /v2/transactions corrigida:
-  * Removido pageSize (depreciado na v2) e corrigido uso de payload.next (query string pronta),
-    com proteção contra ciclo (seenPaths) e guarda de 20 páginas.
+  * Removidos pageSize e from (ambos rejeitados com HTTP 400 na v2 da Pluggy); filtro de
+    janela de 120 dias aplicado em memória sobre o retorno e uso de payload.next com
+    proteção contra ciclo (seenPaths) e guarda de 20 páginas.
+- Migração legada (src/lib/migration.ts):
+  * Corrigido pg_advisory_xact_lock para usar tx.$executeRaw (no Prisma 6, $queryRaw falha
+    ao desserializar retorno void do PostgreSQL).
+  * Dados legados do dono (perfil "me", 3 cartões, 5 pessoas, 28 transações, activeMonth e
+    2 conexões Pluggy) vinculados com sucesso à conta proprietária.
 - Integridade de lançamentos Pluggy:
   * Transações PENDING são ignoradas (evita duplicidade PENDING -> POSTED).
   * Pagamentos de fatura e estornos no cartão (type CREDIT / amount <= 0) não viram despesas.
