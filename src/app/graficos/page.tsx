@@ -102,22 +102,22 @@ export default async function GraficosPage({
   return (
     <AppShell>
       <div className="animate-fade-up space-y-6">
-        <header className="flex flex-wrap items-end justify-between gap-3">
+        <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[rgb(var(--c-border)/0.08)] pb-5">
           <div>
-            <p className="text-[11px] font-medium uppercase tracking-[0.15em] text-mint/80">
-              📊 Visão de gráficos
+            <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[rgb(var(--c-accent))]">
+              Análises & Tendência
             </p>
-            <h1 className="mt-0.5 text-xl font-black tracking-tight text-slate-50 sm:text-2xl">
-              Evolução financeira
+            <h1 className="editorial-display mt-1.5 text-3xl tracking-tight text-[rgb(var(--c-ink))] sm:text-[38px]">
+              Evolução Financeira
             </h1>
-            <p className="mt-0.5 text-[11px] text-slate-500">
-              Da visão de notas para a visão de tendência — sem perder a lógica da partida dupla.
+            <p className="mt-1.5 text-xs text-[rgb(var(--c-ink-muted))]">
+              Visão histórica e projeção de 12 meses mantendo a separação de terceiros.
             </p>
           </div>
           <div className="flex items-center gap-2">
             <MonthNav month={data.month} basePath="/graficos" activeMonth={data.activeMonth} />
             <Link href={`/?mes=${data.month}`} className="btn btn-ghost btn-xs">
-              📝 Notas
+              Visão geral
             </Link>
           </div>
         </header>

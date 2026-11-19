@@ -23,16 +23,16 @@ export default async function CartoesPage({
   return (
     <AppShell>
       <div className="animate-fade-up space-y-6">
-        <header className="flex flex-wrap items-end justify-between gap-3">
+        <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[rgb(var(--c-border)/0.08)] pb-5">
           <div>
-            <p className="text-[11px] font-medium uppercase tracking-[0.15em] text-coral/90">
-              💳 Cartões
+            <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[rgb(var(--c-coral))]">
+              Cartões de Crédito
             </p>
-            <h1 className="mt-0.5 text-xl font-black tracking-tight text-slate-50 sm:text-2xl">
-              Faturas e limites
+            <h1 className="editorial-display mt-1.5 text-3xl tracking-tight text-[rgb(var(--c-ink))] sm:text-[38px]">
+              Faturas e Limites
             </h1>
-            <p className="mt-0.5 text-[11px] text-slate-500">
-              {summary.cards.length} cartão(ões) com movimento · fatura cheia x sua parte.
+            <p className="mt-1.5 text-xs text-[rgb(var(--c-ink-muted))]">
+              {summary.cards.length} cartão(ões) com movimento · fatura cheia comparada à sua parte.
             </p>
           </div>
           <div className="flex items-center gap-2">

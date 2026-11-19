@@ -492,3 +492,27 @@ Performance Prisma/Supabase, Frontend/Mobile/Capacitor e Qualidade de Código).
     Sua Parte e Fluxo no Banco, sincronizando via GET /api/summary com o cookie de sessão do app.
   * Atualização automática a cada 30 min, ao sair/retomar o app e via botão ↻ no widget.
 ================================================================================
+
+8.6 REDESIGN EDITORIAL, ESTÚDIO DE TEMAS/PAPEL DE PAREDE E WIDGET PERSONALIZÁVEL (19/11/2026)
+--------------------------------------------------------------------------------
+- Redesign completo da interface e esqueleto (inspiração Awwwards / Godly.design):
+  * Nova barra superior flutuante translúcida no desktop (sem menu lateral) e dock flutuante
+    no mobile (src/components/AppShell.tsx).
+  * Novo Dashboard em palco aberto + Bento assimétrico de 12 colunas (src/app/page.tsx).
+  * Tipografia editorial (Instrument Serif + Plus Jakarta Sans + IBM Plex Mono) e ícones
+    arquitetônicos próprios em SVG (src/components/Icons.tsx, src/components/ui.tsx).
+  * Tela de login minimalista sem textos técnicos desnecessários (src/app/login/page.tsx).
+  * Configurações organizadas em 4 tópicos (Aparência, Perfil & Conta, Cartões & Pessoas,
+    Bancos & Dados) via src/components/ConfigTabs.tsx; removidos blocos técnicos/ruído.
+- Motor de Temas & Estúdio Visual (src/lib/theme.ts, ThemeProvider.tsx, ThemeStudio.tsx,
+  src/app/api/theme/route.ts):
+  * 6 predefinições de tema (Noir Atelier, Alabaster Paper, Cobalt Studio, Kyoto Moss,
+    Porcelain Studio, Swiss Mono), 8 fundos artísticos + upload de foto/URL, cor livre
+    para destaque/fundo/cartões, tipografia, cantos, opacidade, desfoque, glass e film grain.
+  * CSP ajustado em next.config.mjs para liberar 'unsafe-eval' apenas em modo dev local.
+- Fundo personalizável do Widget Android (src/app/api/summary/route.ts,
+  FinancasWidgetProvider.java, widget_financas.xml, MainActivity.java):
+  * /api/summary agora retorna widgetTheme resolvido a partir da preferência ui_theme_v1.
+  * Suporta modos "Igual ao app", "Cor livre", "Foto própria" e "Transparente" com controle
+    de opacidade (15%-100%), renderização com cantos arredondados em Bitmap, contraste
+    adaptativo claro/escuro e atualização instantânea via ponte JS FinancasNative.refreshWidget().

@@ -2,19 +2,34 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import {
+  BrandMark,
+  IconAdvisor,
+  IconCards,
+  IconCharts,
+  IconExpenses,
+  IconHome,
+  IconInbox,
+  IconReceive,
+  IconSettings,
+} from "@/components/Icons";
 
-const NAV = [
-  { href: "/", label: "Início", emoji: "🏠" },
-  { href: "/inbox", label: "Triagem", emoji: "📥" },
-  { href: "/receber", label: "Receber", emoji: "💰" },
-  { href: "/despesas", label: "Despesas", emoji: "💸" },
-  { href: "/consultor", label: "Consultor", emoji: "🧠" },
+const DESKTOP_NAV = [
+  { href: "/", label: "Início", Icon: IconHome },
+  { href: "/inbox", label: "Triagem", Icon: IconInbox },
+  { href: "/receber", label: "Receber", Icon: IconReceive },
+  { href: "/despesas", label: "Despesas", Icon: IconExpenses },
+  { href: "/cartoes", label: "Cartões", Icon: IconCards },
+  { href: "/consultor", label: "Consultor", Icon: IconAdvisor },
+  { href: "/graficos", label: "Gráficos", Icon: IconCharts },
 ];
 
-const SECONDARY = [
-  { href: "/cartoes", label: "Cartões", emoji: "💳" },
-  { href: "/graficos", label: "Gráficos", emoji: "📊" },
-  { href: "/config", label: "Ajustes", emoji: "⚙️" },
+const MOBILE_DOCK = [
+  { href: "/", label: "Início", Icon: IconHome },
+  { href: "/inbox", label: "Triagem", Icon: IconInbox },
+  { href: "/receber", label: "Receber", Icon: IconReceive },
+  { href: "/despesas", label: "Despesas", Icon: IconExpenses },
+  { href: "/consultor", label: "Consultor", Icon: IconAdvisor },
 ];
 
 function isActive(pathname: string, href: string) {
@@ -22,112 +37,146 @@ function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-function Logo({ compact = false }: { compact?: boolean }) {
+function BrandWordmark() {
   return (
-    <Link href="/" className="group flex items-center gap-2.5">
-      <span className="relative flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-mint to-emerald-600 text-ink-950 shadow-glow">
-        <span className="flex items-end gap-[3px]">
-          <span className="h-2 w-[3px] rounded-full bg-ink-950/80" />
-          <span className="h-3.5 w-[3px] rounded-full bg-ink-950/80" />
-          <span className="h-5 w-[3px] rounded-full bg-ink-950/90" />
-        </span>
+    <Link href="/" className="group inline-flex items-center gap-2.5">
+      <BrandMark className="h-8 w-8 group-hover:scale-[1.04]" />
+      <span className="editorial-display text-[20px] leading-none tracking-tight text-[rgb(var(--c-ink))]">
+        Finanças<span className="text-[rgb(var(--c-accent))]">.</span>
       </span>
-      {!compact && (
-        <span className="leading-tight">
-          <span className="block text-sm font-bold tracking-tight text-slate-50">Finanças</span>
-          <span className="block text-[10px] font-medium uppercase tracking-[0.18em] text-mint/80">
-            Inteligentes
-          </span>
-        </span>
-      )}
     </Link>
   );
 }
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const configActive = isActive(pathname, "/config");
 
   return (
-    <div className="flex min-h-screen">
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-white/5 bg-ink-950/40 px-4 py-6 backdrop-blur lg:flex">
-        <Logo />
-        <nav className="mt-8 space-y-1">
-          {NAV.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              prefetch={true}
-              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-                isActive(pathname, item.href)
-                  ? "bg-mint/10 text-mint"
-                  : "text-slate-400 hover:bg-white/5 hover:text-slate-100"
-              }`}
-            >
-              <span className="text-base">{item.emoji}</span>
-              {item.label}
-            </Link>
-          ))}
-        </nav>
-        <div className="my-6 divider" />
-        <nav className="space-y-1">
-          {SECONDARY.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              prefetch={true}
-              className={`flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium transition ${
-                isActive(pathname, item.href)
-                  ? "bg-white/5 text-slate-100"
-                  : "text-slate-500 hover:bg-white/5 hover:text-slate-200"
-              }`}
-            >
-              <span>{item.emoji}</span>
-              {item.label}
-            </Link>
-          ))}
-        </nav>
-        <div className="mt-auto rounded-xl border border-white/5 bg-white/[0.02] p-3">
-          <p className="text-[11px] leading-relaxed text-slate-500">
-            Seus dados ficam no seu banco. Open Finance via Pluggy, IA opcional.
-          </p>
-          <p className="mt-2 text-[10px] font-mono text-slate-600">v1.0.0</p>
+    <div className="flex min-h-screen flex-col">
+      {/* Desktop Floating Glass Top Bar — zero sidebar, full canvas */}
+      <header className="pointer-events-none fixed inset-x-0 top-0 z-40 hidden px-6 pt-4 lg:block">
+        <div
+          className="pointer-events-auto mx-auto flex h-14 max-w-[1220px] items-center justify-between gap-4 border border-[rgb(var(--c-border)/0.11)] px-4 shadow-editorial"
+          style={{
+            borderRadius: "var(--radius-lg)",
+            backgroundColor: "rgb(var(--c-surface) / 0.78)",
+            backdropFilter: "blur(22px) saturate(140%)",
+            WebkitBackdropFilter: "blur(22px) saturate(140%)",
+          }}
+        >
+          <BrandWordmark />
+
+          <nav className="flex items-center gap-1" aria-label="Navegação principal">
+            {DESKTOP_NAV.map(({ href, label, Icon }) => {
+              const active = isActive(pathname, href);
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  prefetch={true}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[12.5px] font-medium transition-all ${
+                    active
+                      ? "bg-[rgb(var(--c-accent))] text-[rgb(var(--c-accent-fg))] font-semibold shadow-sm"
+                      : "text-[rgb(var(--c-ink-muted))] hover:bg-[rgb(var(--c-border)/0.06)] hover:text-[rgb(var(--c-ink))]"
+                  }`}
+                  style={{ borderRadius: "var(--radius-sm)" }}
+                >
+                  <Icon size={14} />
+                  <span>{label}</span>
+                </Link>
+              );
+            })}
+          </nav>
+
+          <Link
+            href="/config"
+            prefetch={true}
+            className={`inline-flex items-center gap-2 border px-3 py-1.5 text-[12px] font-medium transition-all ${
+              configActive
+                ? "border-[rgb(var(--c-accent)/0.45)] bg-[rgb(var(--c-accent)/0.14)] text-[rgb(var(--c-accent))]"
+                : "border-[rgb(var(--c-border)/0.11)] bg-[rgb(var(--c-border)/0.04)] text-[rgb(var(--c-ink-muted))] hover:border-[rgb(var(--c-border)/0.24)] hover:text-[rgb(var(--c-ink))]"
+            }`}
+            style={{ borderRadius: "var(--radius-sm)" }}
+          >
+            <IconSettings size={14} />
+            <span>Ajustes</span>
+          </Link>
         </div>
-      </aside>
+      </header>
 
-      <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-white/5 bg-ink-950/90 px-4 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-3 backdrop-blur-xl lg:hidden">
-          <Logo />
-          <div className="flex items-center gap-2">
-            <Link href="/cartoes" prefetch={true} className="btn btn-ghost btn-xs" aria-label="Cartões">
-              💳
-            </Link>
-            <Link href="/config" prefetch={true} className="btn btn-ghost btn-xs" aria-label="Ajustes">
-              ⚙️
-            </Link>
-          </div>
-        </header>
+      {/* Mobile Header */}
+      <header
+        className="sticky top-0 z-30 flex items-center justify-between border-b border-[rgb(var(--c-border)/0.08)] px-4 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-3 lg:hidden"
+        style={{
+          backgroundColor: "rgb(var(--c-bg) / 0.84)",
+          backdropFilter: "blur(20px)",
+          WebkitBackdropFilter: "blur(20px)",
+        }}
+      >
+        <BrandWordmark />
+        <div className="flex items-center gap-1.5">
+          <Link
+            href="/cartoes"
+            prefetch={true}
+            className="btn-ghost btn-xs px-2.5"
+            aria-label="Cartões"
+          >
+            <IconCards size={15} />
+          </Link>
+          <Link
+            href="/graficos"
+            prefetch={true}
+            className="btn-ghost btn-xs px-2.5"
+            aria-label="Gráficos"
+          >
+            <IconCharts size={15} />
+          </Link>
+          <Link
+            href="/config"
+            prefetch={true}
+            className={`btn-ghost btn-xs px-2.5 ${
+              configActive ? "border-[rgb(var(--c-accent)/0.45)] text-[rgb(var(--c-accent))]" : ""
+            }`}
+            aria-label="Ajustes"
+          >
+            <IconSettings size={15} />
+          </Link>
+        </div>
+      </header>
 
-        <main className="mx-auto w-full max-w-5xl min-w-0 flex-1 overflow-x-hidden px-4 pb-[calc(7.5rem+env(safe-area-inset-bottom,0px))] pt-4 sm:px-6 lg:px-8 lg:pb-14 lg:pt-8">
-          {children}
-        </main>
-      </div>
+      {/* Full-Width Breathing Canvas */}
+      <main className="mx-auto w-full max-w-[1220px] min-w-0 flex-1 px-4 pb-[calc(7.5rem+env(safe-area-inset-bottom,0px))] pt-5 sm:px-6 lg:px-8 lg:pb-16 lg:pt-24">
+        {children}
+      </main>
 
-      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-ink-950/95 pb-[calc(0.4rem+env(safe-area-inset-bottom,0px))] pt-1 backdrop-blur-xl lg:hidden">
-        <div className="mx-auto flex max-w-lg items-stretch justify-between px-2">
-          {NAV.map((item) => {
-            const active = isActive(pathname, item.href);
+      {/* Mobile Floating Bottom Dock */}
+      <nav className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom,0px))] pt-1 lg:hidden">
+        <div
+          className="mx-auto flex max-w-md items-stretch justify-between border border-[rgb(var(--c-border)/0.12)] px-1.5 py-1 shadow-editorial"
+          style={{
+            borderRadius: "var(--radius-lg)",
+            backgroundColor: "rgb(var(--c-bg-elevated) / 0.9)",
+            backdropFilter: "blur(24px) saturate(140%)",
+            WebkitBackdropFilter: "blur(24px) saturate(140%)",
+          }}
+        >
+          {MOBILE_DOCK.map(({ href, label, Icon }) => {
+            const active = isActive(pathname, href);
             return (
               <Link
-                key={item.href}
-                href={item.href}
+                key={href}
+                href={href}
                 prefetch={true}
-                className={`relative flex flex-1 flex-col items-center gap-0.5 px-1 py-2.5 text-[10px] font-semibold transition ${
-                  active ? "text-mint" : "text-slate-500"
+                className={`relative flex flex-1 flex-col items-center gap-0.5 px-1 py-2 text-[10px] font-medium transition ${
+                  active
+                    ? "bg-[rgb(var(--c-accent)/0.14)] text-[rgb(var(--c-accent))]"
+                    : "text-[rgb(var(--c-ink-subtle))]"
                 }`}
+                style={{ borderRadius: "var(--radius-md)" }}
               >
-                <span className={`text-lg transition ${active ? "scale-110" : ""}`}>{item.emoji}</span>
-                {item.label}
-                {active && <span className="absolute -top-px h-0.5 w-8 rounded-full bg-mint" />}
+                <Icon size={17} />
+                <span className={active ? "font-semibold" : ""}>{label}</span>
               </Link>
             );
           })}

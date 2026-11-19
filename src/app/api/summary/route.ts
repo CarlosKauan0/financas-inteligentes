@@ -1,6 +1,8 @@
 import { getDashboardData } from "@/lib/queries";
 import { brl } from "@/lib/finance";
 import { requireUserApi } from "@/lib/session";
+import { getSetting } from "@/lib/settings";
+import { resolveWidgetTheme } from "@/lib/theme";
 
 export const dynamic = "force-dynamic";
 
@@ -9,12 +11,26 @@ export async function GET(request: Request) {
   if (!user) return Response.json({ error: "Não autenticado" }, { status: 401 });
 
   const url = new URL(request.url);
-  const data = await getDashboardData(url.searchParams.get("mes"));
+  const [data, rawTheme] = await Promise.all([
+    getDashboardData(url.searchParams.get("mes")),
+    getSetting(user.id, "ui_theme_v1"),
+  ]);
+
+  let parsedTheme: unknown = null;
+  if (rawTheme) {
+    try {
+      parsedTheme = JSON.parse(rawTheme);
+    } catch {
+      parsedTheme = null;
+    }
+  }
+  const widgetTheme = resolveWidgetTheme(parsedTheme);
 
   return Response.json({
     month: data.month,
     monthName: data.monthName,
     activeMonth: data.activeMonth,
+    widgetTheme,
     summary: {
       incomeBaseline: data.summary.incomeBaseline,
       faturaTotal: data.summary.faturaTotal,

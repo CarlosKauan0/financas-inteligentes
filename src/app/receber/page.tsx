@@ -284,16 +284,16 @@ export default async function ReceberPage({
   return (
     <AppShell>
       <div className="animate-fade-up space-y-6">
-        <header className="flex flex-wrap items-end justify-between gap-3">
+        <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[rgb(var(--c-border)/0.08)] pb-5">
           <div>
-            <p className="text-[11px] font-medium uppercase tracking-[0.15em] text-mint/80">
-              💰 Cobranças
+            <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[rgb(var(--c-accent))]">
+              Cobranças & Reembolsos
             </p>
-            <h1 className="mt-0.5 text-xl font-black tracking-tight text-slate-50 sm:text-2xl">
+            <h1 className="editorial-display mt-1.5 text-3xl tracking-tight text-[rgb(var(--c-ink))] sm:text-[38px]">
               Valores a Receber
             </h1>
-            <p className="mt-0.5 text-[11px] text-slate-500">
-              Tudo o que terceiros devem a você em {summary.monthName}.
+            <p className="mt-1.5 text-xs text-[rgb(var(--c-ink-muted))]">
+              Sua parte consolidada e o que terceiros devem em {summary.monthName}.
             </p>
           </div>
           <MonthNav month={data.month} basePath="/receber" activeMonth={data.activeMonth} />

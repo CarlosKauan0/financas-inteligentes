@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { loginAction } from "@/lib/auth-actions";
 import { SubmitButton } from "@/components/forms";
 import { GoogleLoginButton } from "@/components/GoogleLoginButton";
+import { BrandMark } from "@/components/Icons";
 import { isAuthDisabled } from "@/lib/auth";
 import { getCurrentUser } from "@/lib/session";
 import { safeInternalPath } from "@/lib/security";
@@ -14,9 +15,9 @@ export const metadata: Metadata = { title: "Entrar" };
 const ERRORS: Record<string, string> = {
   credenciais: "E-mail ou senha incorretos.",
   "muitas-tentativas": "Muitas tentativas. Aguarde alguns minutos.",
-  "use-google": "Esta conta usa login com Google. Use o botão abaixo ou defina uma senha após entrar.",
-  "google-nao-configurado": "Login com Google não está configurado neste servidor.",
-  "google-falhou": "Não foi possível concluir o login com Google. Tente novamente.",
+  "use-google": "Esta conta usa login com Google.",
+  "google-nao-configurado": "Login com Google indisponível.",
+  "google-falhou": "Não foi possível concluir o login com Google.",
   "sessao-expirada": "Sua sessão expirou. Entre novamente.",
 };
 
@@ -40,93 +41,91 @@ export default async function LoginPage({
   const googleEnabled = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4 py-10">
-      <div className="w-full max-w-sm animate-fade-up">
+    <div className="flex min-h-screen items-center justify-center px-5 py-12">
+      <div className="w-full max-w-[390px] animate-fade-up">
         <div className="mb-8 flex flex-col items-center text-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-mint to-emerald-600 shadow-glow">
-            <span className="flex items-end gap-1">
-              <span className="h-3 w-1 rounded-full bg-ink-950/80" />
-              <span className="h-5 w-1 rounded-full bg-ink-950/80" />
-              <span className="h-7 w-1 rounded-full bg-ink-950/90" />
-            </span>
-          </div>
-          <h1 className="mt-4 text-xl font-bold tracking-tight text-slate-50">Finanças Inteligentes</h1>
-          <p className="mt-1 text-xs text-slate-500">
-            Cartões compartilhados, parcelas e previsibilidade — em um só lugar.
-          </p>
+          <BrandMark className="h-11 w-11" />
+          <h1 className="editorial-display mt-4 text-4xl tracking-tight text-[rgb(var(--c-ink))]">
+            Finanças<span className="text-[rgb(var(--c-accent))]">.</span>
+          </h1>
         </div>
 
-        <form action={loginAction} className="panel panel-pad space-y-4">
-          <input type="hidden" name="next" value={next} />
-          <div>
-            <label htmlFor="email" className="label">
-              E-mail
-            </label>
-            <input
-              id="email"
-              name="email"
-              type="email"
-              autoComplete="email"
-              autoFocus
-              required
-              placeholder="voce@exemplo.com"
-              className="input"
-            />
-          </div>
-          <div>
-            <label htmlFor="password" className="label">
-              Senha
-            </label>
-            <input
-              id="password"
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              required
-              placeholder="••••••••"
-              className="input"
-            />
-          </div>
-          {error && (
-            <p className="rounded-xl border border-coral/20 bg-coral/10 px-3 py-2 text-[11px] text-coral">
-              {error}
-            </p>
-          )}
-          {success && (
-            <p className="rounded-xl border border-mint/20 bg-mint/10 px-3 py-2 text-[11px] text-mint">
-              {success}
-            </p>
-          )}
-          <SubmitButton className="btn-primary w-full" pendingLabel="Entrando...">
-            Entrar
-          </SubmitButton>
-        </form>
+        <div className="panel p-6 sm:p-7">
+          <form action={loginAction} className="space-y-4">
+            <input type="hidden" name="next" value={next} />
+            <div>
+              <label htmlFor="email" className="label">
+                E-mail
+              </label>
+              <input
+                id="email"
+                name="email"
+                type="email"
+                autoComplete="email"
+                autoFocus
+                required
+                placeholder="voce@exemplo.com"
+                className="input"
+              />
+            </div>
+            <div>
+              <label htmlFor="password" className="label">
+                Senha
+              </label>
+              <input
+                id="password"
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                required
+                placeholder="••••••••"
+                className="input"
+              />
+            </div>
+            {error && (
+              <p
+                className="border border-[rgb(var(--c-coral)/0.3)] bg-[rgb(var(--c-coral)/0.1)] px-3 py-2 text-xs text-[rgb(var(--c-coral))]"
+                style={{ borderRadius: "var(--radius-sm)" }}
+              >
+                {error}
+              </p>
+            )}
+            {success && (
+              <p
+                className="border border-[rgb(var(--c-accent)/0.3)] bg-[rgb(var(--c-accent)/0.1)] px-3 py-2 text-xs text-[rgb(var(--c-accent))]"
+                style={{ borderRadius: "var(--radius-sm)" }}
+              >
+                {success}
+              </p>
+            )}
+            <SubmitButton className="btn-primary w-full py-2.5" pendingLabel="Entrando...">
+              Entrar
+            </SubmitButton>
+          </form>
 
-        {googleEnabled ? (
-          <GoogleLoginButton next={next} />
-        ) : (
-          <p className="mt-3 rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2 text-center text-[10px] text-slate-500">
-            Login com Google indisponível: configure <code>GOOGLE_CLIENT_ID</code> e{" "}
-            <code>GOOGLE_CLIENT_SECRET</code>.
-          </p>
-        )}
+          {googleEnabled && (
+            <>
+              <div className="my-4 flex items-center gap-3">
+                <span className="h-px flex-1 bg-[rgb(var(--c-border)/0.1)]" />
+                <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-[rgb(var(--c-ink-subtle))]">
+                  ou
+                </span>
+                <span className="h-px flex-1 bg-[rgb(var(--c-border)/0.1)]" />
+              </div>
+              <GoogleLoginButton next={next} />
+            </>
+          )}
+        </div>
 
-        <p className="mt-5 text-center text-[11px] text-slate-400">
+        <p className="mt-5 text-center text-xs text-[rgb(var(--c-ink-muted))]">
           Ainda não tem conta?{" "}
-          <Link href={`/register?next=${encodeURIComponent(next)}`} className="font-semibold text-mint hover:underline">
-            Criar conta grátis
+          <Link
+            href={`/register?next=${encodeURIComponent(next)}`}
+            className="font-semibold text-[rgb(var(--c-accent))] hover:underline"
+          >
+            Criar conta
           </Link>
         </p>
-
-        <p className="mt-3 text-center text-[10px] leading-relaxed text-slate-600">
-          Sessão protegida por cookie HttpOnly assinado. Seus dados financeiros são isolados por conta.
-        </p>
-
-        {isAuthDisabled() && (
-          <p className="mt-4 rounded-xl border border-sun/20 bg-sun/10 px-3 py-2 text-center text-[11px] text-sun">
-            AUTH_DISABLED=true — autenticação desativada em desenvolvimento.
-          </p>
-        )}
       </div>
     </div>
   );

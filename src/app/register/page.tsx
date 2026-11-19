@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { registerAction } from "@/lib/auth-actions";
 import { SubmitButton } from "@/components/forms";
+import { BrandMark } from "@/components/Icons";
 import { prisma } from "@/lib/prisma";
 import { isAuthDisabled } from "@/lib/auth";
 import { getCurrentUser } from "@/lib/session";
@@ -39,39 +40,49 @@ export default async function RegisterPage({
   const googleEnabled = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4 py-10">
+    <div className="flex min-h-screen items-center justify-center px-5 py-12">
       <div className="w-full max-w-md animate-fade-up">
-        <div className="mb-8 flex flex-col items-center text-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-mint to-emerald-600 shadow-glow">
-            <span className="flex items-end gap-1">
-              <span className="h-3 w-1 rounded-full bg-ink-950/80" />
-              <span className="h-5 w-1 rounded-full bg-ink-950/80" />
-              <span className="h-7 w-1 rounded-full bg-ink-950/90" />
-            </span>
-          </div>
-          <h1 className="mt-4 text-xl font-bold tracking-tight text-slate-50">
-            {firstUser ? "Configurar o primeiro acesso" : "Criar sua conta"}
+        <div className="mb-7 flex flex-col items-center text-center">
+          <BrandMark className="h-11 w-11" />
+          <h1 className="editorial-display mt-4 text-3xl text-[rgb(var(--c-ink))]">
+            {firstUser ? "Primeiro acesso" : "Criar sua conta"}
           </h1>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mt-1.5 max-w-sm text-xs text-[rgb(var(--c-ink-muted))]">
             {firstUser
               ? "Sua conta será a proprietária e receberá os dados já existentes no app."
-              : "Cada conta tem cartões, pessoas e lançamentos totalmente isolados."}
+              : "Cada conta mantém cartões, pessoas e lançamentos totalmente isolados."}
           </p>
         </div>
 
-        <form action={registerAction} className="panel panel-pad space-y-4">
+        <form action={registerAction} className="panel space-y-4 p-6 sm:p-7">
           <input type="hidden" name="next" value={next} />
           <div>
             <label htmlFor="name" className="label">
               Seu nome
             </label>
-            <input id="name" name="name" autoComplete="name" required maxLength={80} placeholder="Como quer ser chamado?" className="input" />
+            <input
+              id="name"
+              name="name"
+              autoComplete="name"
+              required
+              maxLength={80}
+              placeholder="Como quer ser chamado?"
+              className="input"
+            />
           </div>
           <div>
             <label htmlFor="email" className="label">
               E-mail
             </label>
-            <input id="email" name="email" type="email" autoComplete="email" required placeholder="voce@exemplo.com" className="input" />
+            <input
+              id="email"
+              name="email"
+              type="email"
+              autoComplete="email"
+              required
+              placeholder="voce@exemplo.com"
+              className="input"
+            />
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
@@ -107,8 +118,11 @@ export default async function RegisterPage({
           </div>
 
           {firstUser && (
-            <div className="rounded-xl border border-sun/20 bg-sun/[0.06] p-3">
-              <label htmlFor="setupCode" className="label text-sun">
+            <div
+              className="border border-[rgb(var(--c-sun)/0.3)] bg-[rgb(var(--c-sun)/0.08)] p-3.5"
+              style={{ borderRadius: "var(--radius-sm)" }}
+            >
+              <label htmlFor="setupCode" className="label text-[rgb(var(--c-sun))]">
                 Código de configuração (primeiro acesso)
               </label>
               <input
@@ -116,41 +130,43 @@ export default async function RegisterPage({
                 name="setupCode"
                 type="password"
                 required
-                placeholder="SETUP_TOKEN ou a senha antiga do app"
+                placeholder="SETUP_TOKEN configurado no servidor"
                 className="input"
               />
-              <p className="mt-1 text-[10px] leading-relaxed text-slate-500">
-                Necessário apenas uma vez, para impedir que outra pessoa reivindique os dados existentes.
+              <p className="mt-1.5 text-[10px] leading-relaxed text-[rgb(var(--c-ink-muted))]">
+                Necessário apenas uma vez para vincular os dados existentes à conta proprietária.
               </p>
             </div>
           )}
 
           {error && (
-            <p className="rounded-xl border border-coral/20 bg-coral/10 px-3 py-2 text-[11px] text-coral">
+            <p
+              className="border border-[rgb(var(--c-coral)/0.3)] bg-[rgb(var(--c-coral)/0.1)] px-3 py-2 text-xs text-[rgb(var(--c-coral))]"
+              style={{ borderRadius: "var(--radius-sm)" }}
+            >
               {error}
             </p>
           )}
 
-          <SubmitButton className="btn-primary w-full" pendingLabel="Criando conta...">
+          <SubmitButton className="btn-primary w-full py-2.5" pendingLabel="Criando conta...">
             {firstUser ? "Criar conta do proprietário" : "Criar minha conta"}
           </SubmitButton>
         </form>
 
         {!firstUser && googleEnabled && (
-          <p className="mt-3 text-center text-[10px] text-slate-500">
-            Prefere Google? Entre com Google na tela de login — se ainda não houver conta, ela será criada automaticamente.
+          <p className="mt-3 text-center text-[11px] text-[rgb(var(--c-ink-subtle))]">
+            Prefere Google? Entre na tela de login — sua conta será criada automaticamente.
           </p>
         )}
 
-        <p className="mt-5 text-center text-[11px] text-slate-400">
+        <p className="mt-5 text-center text-xs text-[rgb(var(--c-ink-muted))]">
           Já tem conta?{" "}
-          <Link href={`/login?next=${encodeURIComponent(next)}`} className="font-semibold text-mint hover:underline">
+          <Link
+            href={`/login?next=${encodeURIComponent(next)}`}
+            className="font-semibold text-[rgb(var(--c-accent))] hover:underline"
+          >
             Entrar
           </Link>
-        </p>
-
-        <p className="mt-3 text-center text-[10px] leading-relaxed text-slate-600">
-          Ao criar a conta você concorda em manter suas credenciais em segurança. Nós nunca vendemos seus dados.
         </p>
       </div>
     </div>

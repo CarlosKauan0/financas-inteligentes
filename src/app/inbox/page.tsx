@@ -33,16 +33,16 @@ export default async function InboxPage({
   return (
     <AppShell>
       <div className="animate-fade-up space-y-6">
-        <header>
-          <p className="text-[11px] font-medium uppercase tracking-[0.15em] text-sun/90">
-            📥 Fila de triagem
+        <header className="border-b border-[rgb(var(--c-border)/0.08)] pb-5">
+          <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[rgb(var(--c-sun))]">
+            Fila de Triagem
           </p>
-          <h1 className="mt-0.5 text-xl font-black tracking-tight text-slate-50 sm:text-2xl">
+          <h1 className="editorial-display mt-1.5 text-3xl tracking-tight text-[rgb(var(--c-ink))] sm:text-[38px]">
             De quem é esse gasto?
           </h1>
-          <p className="mt-1 max-w-xl text-[11px] leading-relaxed text-slate-500">
+          <p className="mt-1.5 max-w-xl text-xs leading-relaxed text-[rgb(var(--c-ink-muted))]">
             Gastos capturados pelo Open Finance ou lançados rapidamente aparecem aqui. Um toque
-            define a titularidade e já gera a cobrança (ou a sua despesa) automaticamente.
+            define a titularidade e gera a cobrança ou sua despesa automaticamente.
           </p>
         </header>
 
@@ -189,16 +189,6 @@ export default async function InboxPage({
             })}
           </section>
         )}
-
-        <section className="panel panel-pad text-[11px] leading-relaxed text-slate-500">
-          <p className="mb-1 font-semibold text-slate-300">🔁 Reconhecimento automático</p>
-          <p>
-            Descrições repetidas (ex.: Real Debrid, Academia, Ração) recebem categoria sugerida
-            automaticamente. Receitas recorrentes como “Pai - Pensão” são reconhecidas e
-            reproduzidas na virada do mês. Configure palavras-chave em{" "}
-            <span className="text-slate-300">src/lib/categorize.ts</span>.
-          </p>
-        </section>
       </div>
     </AppShell>
   );
