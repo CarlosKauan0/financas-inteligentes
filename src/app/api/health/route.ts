@@ -4,12 +4,11 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const count = await prisma.setting.count();
+    await prisma.$queryRaw`SELECT 1`;
     return Response.json({
       status: "ok",
       service: "financas-inteligentes",
       database: "connected",
-      settings: count,
       time: new Date().toISOString(),
     });
   } catch {

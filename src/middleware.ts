@@ -3,10 +3,13 @@ import { isAuthDisabled, SESSION_COOKIE, verifySessionToken } from "@/lib/auth";
 
 const PUBLIC_PATHS = [
   "/login",
+  "/register",
   "/offline",
   "/api/health",
+  "/api/auth",
   "/api/webhooks",
   "/api/cron",
+  "/api/admin/seed-categories",
   "/manifest.webmanifest",
   "/sw.js",
   "/icon.svg",
@@ -19,6 +22,9 @@ export async function middleware(request: NextRequest) {
 
   if (isAuthDisabled()) return NextResponse.next();
 
+  // Rotas públicas passam direto. O redirecionamento de usuários já autenticados
+  // em /login e /register ocorre nos Server Components via getCurrentUser()
+  // (que valida sessionVersion no banco), evitando loop infinito após revogação.
   if (PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`))) {
     return NextResponse.next();
   }

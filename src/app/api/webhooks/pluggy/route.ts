@@ -1,9 +1,16 @@
 import { prisma } from "@/lib/prisma";
-import { importPluggyTransactionById, pluggyConfigured, syncPluggyItem } from "@/lib/pluggy";
+import { findPluggyOwner, pluggyConfigured, syncPluggyItem } from "@/lib/pluggy";
 import { safeEqual } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+
+const SYNC_EVENTS = new Set([
+  "transactions/created",
+  "transactions/updated",
+  "item/updated",
+  "item/created",
+]);
 
 /**
  * Webhook do Pluggy.
@@ -25,30 +32,37 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => ({}))) as {
     event?: string;
     itemId?: string;
-    transactionIds?: string[];
   };
 
-  const itemId = body.itemId || process.env.PLUGGY_ITEM_ID;
-  let created = 0;
+  const event = (body.event || "").trim();
+  if (event && !SYNC_EVENTS.has(event)) {
+    return Response.json({ ok: true, ignored: true, reason: `Evento ${event} ignorado.` }, { status: 202 });
+  }
+
+  const itemId = (body.itemId || "").trim();
+  if (!itemId) {
+    return Response.json({ ok: true, ignored: true, reason: "Sem itemId no payload." }, { status: 202 });
+  }
+
+  const ownerId = await findPluggyOwner(itemId);
+  if (!ownerId) {
+    // Não revela se o item existe; apenas ignora eventos de conexões não vinculadas.
+    return Response.json({ ok: true, ignored: true, reason: "Conexão não vinculada." }, { status: 202 });
+  }
 
   try {
-    if (itemId) {
-      const result = await syncPluggyItem(itemId);
-      created = result.created;
-    } else if (body.transactionIds?.length) {
-      for (const transactionId of body.transactionIds.slice(0, 100)) {
-        if (await importPluggyTransactionById(transactionId)) created += 1;
-      }
-    }
+    // Sincroniza via GET /v2/transactions para o itemId do payload (idempotente e multiusuário).
+    const result = await syncPluggyItem(ownerId, itemId);
 
     await prisma.auditLog.create({
       data: {
+        userId: ownerId,
         action: "PLUGGY_WEBHOOK",
-        detail: `${body.event ?? "event"} · ${created} transação(ões) importada(s)`,
+        detail: `${event || "event"} · ${result.created} transação(ões) importada(s)`,
       },
     });
 
-    return Response.json({ ok: true, received: body.event ?? "unknown", created });
+    return Response.json({ ok: true, received: event || "unknown", created: result.created });
   } catch (error) {
     return Response.json(
       { error: error instanceof Error ? error.message : "Falha ao processar webhook." },

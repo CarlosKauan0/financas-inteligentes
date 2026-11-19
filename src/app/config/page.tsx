@@ -10,7 +10,6 @@ import {
   createCardAction,
   createPersonAction,
   deleteCardAction,
-  logoutAction,
   seedCategoriesAction,
   setActiveMonthAction,
   togglePersonActiveAction,
@@ -18,6 +17,12 @@ import {
   updateCardAction,
   updateProfileAction,
 } from "@/lib/actions";
+import {
+  changePasswordAction,
+  logoutAction,
+  logoutAllAction,
+  updateAccountAction,
+} from "@/lib/auth-actions";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Configurações" };
@@ -78,6 +83,96 @@ export default async function ConfigPage({
 
         <section className="panel panel-pad">
           <SectionTitle
+            emoji="🔑"
+            title="Conta e acesso"
+            subtitle="Credenciais de login, sessões e segurança da sua conta."
+          />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
+              <p className="text-[10px] uppercase tracking-wide text-slate-500">E-mail</p>
+              <p className="mt-0.5 truncate text-sm font-semibold text-slate-100">
+                {data.account.email}
+              </p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {data.account.googleId && <Badge tone="lilac">Google conectado</Badge>}
+                {data.account.hasPassword ? (
+                  <Badge tone="mint">Senha definida</Badge>
+                ) : (
+                  <Badge tone="sun">Somente Google</Badge>
+                )}
+                {data.account.emailVerified ? <Badge>E-mail verificado</Badge> : null}
+              </div>
+            </div>
+            <form action={updateAccountAction} className="flex flex-col gap-2">
+              <label>
+                <span className="label">Nome de exibição</span>
+                <input
+                  name="name"
+                  defaultValue={data.account.name}
+                  maxLength={80}
+                  required
+                  className="input"
+                />
+              </label>
+              <SubmitButton className="btn-primary btn-xs self-start" pendingLabel="Salvando...">
+                Salvar nome da conta
+              </SubmitButton>
+            </form>
+          </div>
+
+          <details className="details-box mt-3">
+            <summary className="rounded-xl border border-dashed border-white/10 px-3 py-2 text-center text-[11px] font-semibold text-slate-400">
+              {data.account.hasPassword ? "Alterar senha" : "Definir uma senha"}
+            </summary>
+            <form action={changePasswordAction} className="mt-2 grid gap-2 rounded-xl border border-white/5 bg-white/[0.02] p-3 sm:grid-cols-3">
+              {data.account.hasPassword && (
+                <label>
+                  <span className="label">Senha atual</span>
+                  <input
+                    name="currentPassword"
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    className="input"
+                  />
+                </label>
+              )}
+              <label>
+                <span className="label">Nova senha</span>
+                <input
+                  name="newPassword"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={8}
+                  required
+                  className="input"
+                />
+              </label>
+              <label>
+                <span className="label">Confirmar nova senha</span>
+                <input
+                  name="confirmPassword"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={8}
+                  required
+                  className="input"
+                />
+              </label>
+              <div className="sm:col-span-3">
+                <SubmitButton className="btn-primary btn-xs" pendingLabel="Salvando...">
+                  Salvar senha
+                </SubmitButton>
+                <p className="mt-1 text-[10px] text-slate-500">
+                  Mínimo de 8 caracteres, com letras e números. As outras sessões serão encerradas.
+                </p>
+              </div>
+            </form>
+          </details>
+        </section>
+
+        <section className="panel panel-pad">
+          <SectionTitle
             emoji="👤"
             title="Perfil e chave Pix"
             subtitle="Usados no cálculo da renda, reserva de segurança e cobranças."
@@ -93,7 +188,14 @@ export default async function ConfigPage({
             </label>
             <label>
               <span className="label">Renda mensal (R$)</span>
-              <input name="monthlyIncome" type="number" step="0.01" min={0} defaultValue={data.profile.monthlyIncome} className="input" />
+              <input
+                name="monthlyIncome"
+                type="text"
+                inputMode="decimal"
+                defaultValue={data.profile.monthlyIncome > 0 ? data.profile.monthlyIncome.toFixed(2).replace(".", ",") : ""}
+                placeholder="0,00"
+                className="input font-mono"
+              />
             </label>
             <label>
               <span className="label">Margem de segurança (%)</span>
@@ -187,73 +289,6 @@ export default async function ConfigPage({
                   </div>
 
                   <div className="flex items-center gap-1.5">
-                    <details className="group">
-                      <summary className="btn-ghost btn-xs cursor-pointer list-none select-none">
-                        ✏️ Editar
-                      </summary>
-                      <form
-                        action={updatePersonAction}
-                        className="mt-3 grid gap-2 rounded-xl border border-white/10 bg-ink-950/90 p-3 sm:grid-cols-4"
-                      >
-                        <input type="hidden" name="id" value={person.id} />
-                        <label className="sm:col-span-2">
-                          <span className="label">Nome</span>
-                          <input
-                            name="name"
-                            defaultValue={person.name}
-                            required
-                            className="input py-1 text-xs"
-                          />
-                        </label>
-                        <label>
-                          <span className="label">Emoji</span>
-                          <input
-                            name="emoji"
-                            defaultValue={person.emoji}
-                            maxLength={4}
-                            className="input py-1 text-xs"
-                          />
-                        </label>
-                        <label>
-                          <span className="label">Tipo</span>
-                          <select
-                            name="kind"
-                            defaultValue={person.kind}
-                            className="select py-1 text-xs"
-                          >
-                            <option value="THIRD">Terceiro</option>
-                            <option value="RECURRING">Receita fixa</option>
-                          </select>
-                        </label>
-                        <label className="sm:col-span-2">
-                          <span className="label">WhatsApp (opcional)</span>
-                          <input
-                            name="whatsapp"
-                            defaultValue={person.whatsapp ?? ""}
-                            placeholder="+55..."
-                            className="input py-1 text-xs"
-                          />
-                        </label>
-                        <label>
-                          <span className="label">Cor</span>
-                          <input
-                            name="color"
-                            type="color"
-                            defaultValue={person.color}
-                            className="input h-[38px] p-1"
-                          />
-                        </label>
-                        <div className="flex items-end">
-                          <SubmitButton
-                            className="btn-primary btn-xs w-full"
-                            pendingLabel="Salvando..."
-                          >
-                            Salvar
-                          </SubmitButton>
-                        </div>
-                      </form>
-                    </details>
-
                     <form action={togglePersonActiveAction}>
                       <input type="hidden" name="id" value={person.id} />
                       <SubmitButton className="btn-ghost btn-xs" pendingLabel="...">
@@ -262,6 +297,74 @@ export default async function ConfigPage({
                     </form>
                   </div>
                 </div>
+
+                <details className="details-box mt-2.5 border-t border-white/5 pt-2">
+                  <summary className="inline-flex cursor-pointer list-none select-none items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-slate-200">
+                    <span>✏️ Editar dados de {person.name}</span>
+                    <span className="chevron text-[9px] transition">▼</span>
+                  </summary>
+                  <form
+                    action={updatePersonAction}
+                    className="mt-2.5 grid gap-2 rounded-xl border border-white/10 bg-ink-950/90 p-3 sm:grid-cols-4"
+                  >
+                    <input type="hidden" name="id" value={person.id} />
+                    <label className="sm:col-span-2">
+                      <span className="label">Nome</span>
+                      <input
+                        name="name"
+                        defaultValue={person.name}
+                        required
+                        className="input py-1.5 text-xs"
+                      />
+                    </label>
+                    <label>
+                      <span className="label">Emoji</span>
+                      <input
+                        name="emoji"
+                        defaultValue={person.emoji}
+                        maxLength={4}
+                        className="input py-1.5 text-xs"
+                      />
+                    </label>
+                    <label>
+                      <span className="label">Tipo</span>
+                      <select
+                        name="kind"
+                        defaultValue={person.kind}
+                        className="select py-1.5 text-xs"
+                      >
+                        <option value="THIRD">Terceiro</option>
+                        <option value="RECURRING">Receita fixa</option>
+                      </select>
+                    </label>
+                    <label className="sm:col-span-2">
+                      <span className="label">WhatsApp (opcional)</span>
+                      <input
+                        name="whatsapp"
+                        defaultValue={person.whatsapp ?? ""}
+                        placeholder="+55..."
+                        className="input py-1.5 text-xs"
+                      />
+                    </label>
+                    <label>
+                      <span className="label">Cor</span>
+                      <input
+                        name="color"
+                        type="color"
+                        defaultValue={person.color}
+                        className="input h-[38px] p-1"
+                      />
+                    </label>
+                    <div className="flex items-end">
+                      <SubmitButton
+                        className="btn-primary btn-xs w-full"
+                        pendingLabel="Salvando..."
+                      >
+                        Salvar
+                      </SubmitButton>
+                    </div>
+                  </form>
+                </details>
               </div>
             ))}
           </div>
@@ -344,59 +447,6 @@ export default async function ConfigPage({
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <details className="group">
-                      <summary className="btn-ghost btn-xs cursor-pointer list-none select-none">
-                        ✏️ Editar
-                      </summary>
-                      <form
-                        action={updateCardAction}
-                        className="mt-3 grid gap-2 rounded-xl border border-white/10 bg-ink-950/80 p-3 sm:grid-cols-4"
-                      >
-                        <input type="hidden" name="id" value={card.id} />
-                        <label>
-                          <span className="label">Nome</span>
-                          <input name="name" defaultValue={card.name} className="input py-1 text-xs" />
-                        </label>
-                        <label>
-                          <span className="label">Limite (R$)</span>
-                          <input
-                            name="limitAmount"
-                            type="number"
-                            step="0.01"
-                            defaultValue={card.limitAmount}
-                            className="input py-1 text-xs"
-                          />
-                        </label>
-                        <label>
-                          <span className="label">Fecha dia</span>
-                          <input
-                            name="closingDay"
-                            type="number"
-                            min={1}
-                            max={31}
-                            defaultValue={card.closingDay}
-                            className="input py-1 text-xs"
-                          />
-                        </label>
-                        <label>
-                          <span className="label">Vence dia</span>
-                          <input
-                            name="dueDay"
-                            type="number"
-                            min={1}
-                            max={31}
-                            defaultValue={card.dueDay}
-                            className="input py-1 text-xs"
-                          />
-                        </label>
-                        <div className="sm:col-span-4 flex justify-end">
-                          <SubmitButton className="btn-primary btn-xs" pendingLabel="Salvando...">
-                            💾 Salvar alterações
-                          </SubmitButton>
-                        </div>
-                      </form>
-                    </details>
-
                     <form action={deleteCardAction}>
                       <input type="hidden" name="id" value={card.id} />
                       <SubmitButton
@@ -409,6 +459,60 @@ export default async function ConfigPage({
                     </form>
                   </div>
                 </div>
+
+                <details className="details-box mt-2.5 border-t border-white/5 pt-2">
+                  <summary className="inline-flex cursor-pointer list-none select-none items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-slate-200">
+                    <span>✏️ Editar {card.name}</span>
+                    <span className="chevron text-[9px] transition">▼</span>
+                  </summary>
+                  <form
+                    action={updateCardAction}
+                    className="mt-2.5 grid gap-2 rounded-xl border border-white/10 bg-ink-950/80 p-3 sm:grid-cols-4"
+                  >
+                    <input type="hidden" name="id" value={card.id} />
+                    <label>
+                      <span className="label">Nome</span>
+                      <input name="name" defaultValue={card.name} className="input py-1.5 text-xs" />
+                    </label>
+                    <label>
+                      <span className="label">Limite (R$)</span>
+                      <input
+                        name="limitAmount"
+                        type="text"
+                        inputMode="decimal"
+                        defaultValue={card.limitAmount.toFixed(2).replace(".", ",")}
+                        className="input py-1.5 text-xs font-mono"
+                      />
+                    </label>
+                    <label>
+                      <span className="label">Fecha dia</span>
+                      <input
+                        name="closingDay"
+                        type="number"
+                        min={1}
+                        max={31}
+                        defaultValue={card.closingDay}
+                        className="input py-1.5 text-xs"
+                      />
+                    </label>
+                    <label>
+                      <span className="label">Vence dia</span>
+                      <input
+                        name="dueDay"
+                        type="number"
+                        min={1}
+                        max={31}
+                        defaultValue={card.dueDay}
+                        className="input py-1.5 text-xs"
+                      />
+                    </label>
+                    <div className="sm:col-span-4 flex justify-end">
+                      <SubmitButton className="btn-primary btn-xs" pendingLabel="Salvando...">
+                        💾 Salvar alterações
+                      </SubmitButton>
+                    </div>
+                  </form>
+                </details>
               </div>
             ))}
           </div>
@@ -428,7 +532,7 @@ export default async function ConfigPage({
               </label>
               <label>
                 <span className="label">Limite (R$)</span>
-                <input name="limitAmount" type="number" step="0.01" defaultValue={1000} className="input" />
+                <input name="limitAmount" type="text" inputMode="decimal" defaultValue="1000,00" placeholder="1000,00" className="input font-mono" />
               </label>
               <label>
                 <span className="label">Fecha dia</span>
@@ -485,7 +589,16 @@ export default async function ConfigPage({
             title="Open Finance (Pluggy)"
             subtitle="Conexão automática com Nubank, PicPay, Renner e outros via Pluggy."
           />
-          <PluggyPanel configured={pluggyConfigured} defaultItemId={process.env.PLUGGY_ITEM_ID ?? ""} />
+          <PluggyPanel
+            configured={pluggyConfigured}
+            connections={data.connections.map((connection) => ({
+              id: connection.id,
+              itemId: connection.itemId,
+              connectorName: connection.connectorName,
+              status: connection.status,
+              lastSyncAt: connection.lastSyncAt ? connection.lastSyncAt.toISOString() : null,
+            }))}
+          />
         </section>
 
         <section className="panel panel-pad">
@@ -536,8 +649,17 @@ export default async function ConfigPage({
               ⬇️ Exportar CSV do mês ativo
             </a>
             <form action={logoutAction}>
-              <SubmitButton className="btn-danger btn-xs" pendingLabel="Saindo...">
-                Sair da conta
+              <SubmitButton className="btn-ghost btn-xs" pendingLabel="Saindo...">
+                Sair
+              </SubmitButton>
+            </form>
+            <form action={logoutAllAction}>
+              <SubmitButton
+                className="btn-danger btn-xs"
+                pendingLabel="Encerrando..."
+                confirm="Encerrar a sessão em todos os dispositivos?"
+              >
+                Sair de todos os dispositivos
               </SubmitButton>
             </form>
           </div>

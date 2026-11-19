@@ -73,9 +73,15 @@ export function suggestOwnership(description: string): "MINE" | "THIRD" | "SPLIT
 let cachedCategories: { id: string; name: string }[] | null = null;
 let lastCategoryFetch = 0;
 
+/** Limpa o cache em memória de categorias (chamado após criar/semear categorias). */
+export function clearCategoryCache(): void {
+  cachedCategories = null;
+  lastCategoryFetch = 0;
+}
+
 /** Resolve o ID da categoria no banco de dados automaticamente com base na descrição */
 export async function resolveCategoryId(
-  db: PrismaClient | any,
+  db: Pick<PrismaClient, "category">,
   description: string,
   kind?: string,
   explicitCategoryId?: string | null,
@@ -85,29 +91,30 @@ export async function resolveCategoryId(
   }
 
   const now = Date.now();
-  if (!cachedCategories || now - lastCategoryFetch > 60000) {
+  if (!cachedCategories || cachedCategories.length === 0 || now - lastCategoryFetch > 60000) {
     try {
-      cachedCategories = await db.category.findMany({
+      const rows = await db.category.findMany({
         select: { id: true, name: true },
       });
-      lastCategoryFetch = now;
-    } catch {
-      // Falha silenciosa se o DB estiver inacessível
+      if (rows.length > 0) {
+        cachedCategories = rows;
+        lastCategoryFetch = now;
+      }
+    } catch (error) {
+      console.warn("[categorize] Falha ao carregar categorias:", error);
     }
   }
 
   if (!cachedCategories || cachedCategories.length === 0) return null;
 
   if (kind === "INCOME") {
-    const incomeCat = cachedCategories.find((c: { name: string }) =>
-      c.name.toLowerCase().includes("renda"),
-    );
+    const incomeCat = cachedCategories.find((c) => c.name.toLowerCase().includes("renda"));
     if (incomeCat) return incomeCat.id;
   }
 
   const suggested = suggestCategory(description);
-  const match = cachedCategories.find((c: { name: string }) =>
-    c.name.toLowerCase() === suggested.name.toLowerCase(),
+  const match = cachedCategories.find(
+    (c) => c.name.toLowerCase() === suggested.name.toLowerCase(),
   );
 
   return match ? match.id : null;

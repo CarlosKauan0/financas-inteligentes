@@ -6,7 +6,7 @@ import { Badge, EmptyState, Progress, SectionTitle, Stat } from "@/components/ui
 import { AiTextImport } from "@/components/AiTextImport";
 import { SmartAmountInput } from "@/components/SmartAmountInput";
 import { OwnershipSplitSelector } from "@/components/OwnershipSplitSelector";
-import { brl, cleanDescription, installmentLabel } from "@/lib/finance";
+import { brl, cleanDescription, round2 } from "@/lib/finance";
 import { addMonths, monthLabel } from "@/lib/months";
 import { getCategories, getDashboardData } from "@/lib/queries";
 import { createTransactionAction, rolloverAction } from "@/lib/actions";
@@ -28,7 +28,7 @@ export default async function DespesasPage({
   const redirectTo = `/despesas?mes=${data.month}`;
   const nextMonth = addMonths(data.month, 1);
   const nextPoint = data.projection.find((point) => point.month === nextMonth);
-  const deferredTotal = data.deferred.reduce((acc, item) => acc + item.amount, 0);
+  const deferredTotal = round2(data.deferred.reduce((acc, item) => acc + item.amount, 0));
   const debtRatio = summary.faturaTotal > 0 ? (summary.minhaParteCartoes / summary.faturaTotal) * 100 : 0;
 
   return (
@@ -85,7 +85,6 @@ export default async function DespesasPage({
               </summary>
               <form action={createTransactionAction} className="space-y-3 border-t border-white/5 px-4 py-4 sm:px-5">
                 <input type="hidden" name="redirectTo" value={redirectTo} />
-                <input type="hidden" name="month" value={data.month} />
 
                 {/* Linha 1: Descrição */}
                 <label>

@@ -1,6 +1,11 @@
 // Prisma schema — compatível com SQLite (dev) e PostgreSQL/Supabase (produção).
 // Para trocar de provider: npm run db:provider postgresql
 // (o script ajusta provider + url e adiciona directUrl para migrations no Supabase)
+//
+// Multiusuário: os dados financeiros são isolados por `userId`.
+// Colunas `userId` permanecem opcionais apenas para permitir a migração segura
+// dos dados antigos (single-user). O primeiro usuário cadastrado "reivindica"
+// esses registros automaticamente em `claimLegacyData`.
 
 generator client {
   provider = "prisma-client-js"
@@ -12,21 +17,50 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
-// Perfil do dono do app (single-user)
+// Conta de acesso. Suporta e-mail/senha e Google OAuth.
+model User {
+  id             String   @id @default(cuid())
+  email          String   @unique
+  name           String   @default("Você")
+  passwordHash   String?
+  googleId       String?  @unique
+  avatarUrl      String?
+  emailVerified  Boolean  @default(false)
+  sessionVersion Int      @default(0) // incrementado em "sair de todos os dispositivos"
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  profile           UserProfile?
+  persons           Person[]
+  cards             Card[]
+  transactions      Transaction[]
+  cycles            MonthlyCycle[]
+  settings          Setting[]
+  auditLogs         AuditLog[]
+  pluggyConnections PluggyConnection[]
+}
+
+// Perfil financeiro do dono da conta (separado das credenciais).
 model UserProfile {
-  id              String   @id @default("me")
-  name            String   @default("Você")
-  pixKey          String?
-  monthlyIncome   Float    @default(0)
-  safetyMargin    Float    @default(20) // % da renda mantida como reserva
-  whatsapp        String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id            String   @id @default(cuid())
+  userId        String?  @unique
+  user          User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name          String   @default("Você")
+  pixKey        String?
+  monthlyIncome Float    @default(0)
+  safetyMargin  Float    @default(20) // % da renda mantida como reserva
+  whatsapp      String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([userId])
 }
 
 // Terceiros, o próprio usuário e fontes de receita recorrente
 model Person {
   id           String        @id @default(cuid())
+  userId       String?
+  user         User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
   name         String
   emoji        String        @default("🟢")
   color        String        @default("#34d399")
@@ -35,10 +69,14 @@ model Person {
   active       Boolean       @default(true)
   transactions Transaction[]
   createdAt    DateTime      @default(now())
+
+  @@index([userId])
 }
 
 model Card {
   id           String        @id @default(cuid())
+  userId       String?
+  user         User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
   name         String
   issuer       String?
   emoji        String        @default("🔴")
@@ -46,12 +84,16 @@ model Card {
   limitAmount  Float         @default(0)
   closingDay   Int           @default(25)
   dueDay       Int           @default(5)
-  externalId   String?       @unique // id da conta/cartão no Pluggy
+  externalId   String? // id da conta/cartão no Pluggy
   active       Boolean       @default(true)
   transactions Transaction[]
   createdAt    DateTime      @default(now())
+
+  @@unique([userId, externalId])
+  @@index([userId])
 }
 
+// Catálogo compartilhado de categorias do sistema.
 model Category {
   id           String        @id @default(cuid())
   name         String
@@ -64,6 +106,8 @@ model Category {
 // As parcelas mensais ficam materializadas em Installment.
 model Transaction {
   id                  String        @id @default(cuid())
+  userId              String?
+  user                User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
   description         String
   kind                String        @default("EXPENSE") // EXPENSE | PIX_CREDIT | INCOME
   amount              Float // valor total da compra / receita
@@ -83,13 +127,15 @@ model Transaction {
   recurring           Boolean       @default(false)
   deferredToNext      Boolean       @default(false) // "somente no próximo mês"
   notes               String?
-  externalId          String?       @unique // id da transação no Pluggy
+  externalId          String? // id da transação no Pluggy
   installments        Installment[]
   createdAt           DateTime      @default(now())
   updatedAt           DateTime      @updatedAt
 
-  @@index([firstReferenceMonth])
-  @@index([status])
+  @@unique([userId, externalId])
+  @@index([userId])
+  @@index([userId, firstReferenceMonth])
+  @@index([userId, status])
 }
 
 // Uma linha por mês de cada compra/receita. É a base do motor de parcelas:
@@ -115,23 +161,53 @@ model Installment {
 
 // Ciclo mensal: controle de fechamento e virada
 model MonthlyCycle {
-  id          String    @id @default(cuid())
-  month       String    @unique
-  status      String    @default("OPEN") // OPEN | CLOSED
-  closedAt    DateTime?
-  notes       String?
-  createdAt   DateTime  @default(now())
+  id        String    @id @default(cuid())
+  userId    String?
+  user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  month     String
+  status    String    @default("OPEN") // OPEN | CLOSED
+  closedAt  DateTime?
+  notes     String?
+  createdAt DateTime  @default(now())
+
+  @@unique([userId, month])
+  @@index([userId])
 }
 
+// Configurações por usuário. A chave é prefixada com o id do usuário em
+// `src/lib/settings.ts` (ex.: `${userId}:activeMonth`), preservando a PK simples.
 model Setting {
   key       String   @id
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
   value     String
   updatedAt DateTime @updatedAt
+
+  @@index([userId])
 }
 
 model AuditLog {
   id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
   action    String
   detail    String
   createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+// Conexões bancárias do Pluggy por usuário (substitui o localStorage global).
+model PluggyConnection {
+  id            String    @id @default(cuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  itemId        String    @unique
+  connectorName String?
+  status        String    @default("CONNECTED")
+  lastSyncAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([userId])
 }

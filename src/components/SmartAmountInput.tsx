@@ -156,9 +156,9 @@ export function SmartAmountInput({
             </div>
           </div>
 
-          {/* Hidden inputs para o form submeter tudo pronto */}
+          {/* Hidden inputs: envia o mês base; o servidor aplica o deslocamento (currentInst - 1) uma única vez */}
           <input type="hidden" name="amount" value={calculatedTotal} />
-          <input type="hidden" name="month" value={shiftedStartMonth} />
+          <input type="hidden" name="month" value={currentMonth} />
 
           {/* Feedback visual dinâmico com o cálculo */}
           {instNum > 0 && (

@@ -1,43 +1,31 @@
 import { NextResponse } from "next/server";
+import { ensureDefaultCategories } from "@/lib/categories";
+import { safeEqual } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
+export const dynamic = "force-dynamic";
+
 /**
- * GET /api/admin/seed-categories
+ * POST /api/admin/seed-categories
  * Cria as categorias padrão caso não existam (idempotente).
- * Protegido pela senha de admin via query ?secret=ADMIN_SECRET
+ * Protegido por ADMIN_SECRET (ou CRON_SECRET/SETUP_TOKEN) exclusivamente via header:
+ *   x-admin-secret: <segredo>   ou   Authorization: Bearer <segredo>
  */
-export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const secret = searchParams.get("secret");
-  const expected = process.env.APP_PASSWORD || process.env.PLUGGY_WEBHOOK_SECRET;
-  if (!expected || secret !== expected) {
+export async function POST(request: Request) {
+  const expected = process.env.ADMIN_SECRET || process.env.CRON_SECRET || process.env.SETUP_TOKEN;
+  if (!expected) {
     return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
   }
 
-  const categoryData = [
-    { name: "Renda", emoji: "💵", color: "#34d399" },
-    { name: "Alimentação", emoji: "🍔", color: "#fbbf24" },
-    { name: "Assinaturas", emoji: "📺", color: "#a78bfa" },
-    { name: "Saúde", emoji: "💊", color: "#fb7185" },
-    { name: "Transporte", emoji: "🚗", color: "#38bdf8" },
-    { name: "Compras", emoji: "🛍️", color: "#f472b6" },
-    { name: "Pet", emoji: "🐾", color: "#f59e0b" },
-    { name: "Academia", emoji: "🏋️", color: "#34d399" },
-    { name: "Presentes", emoji: "🎁", color: "#c084fc" },
-    { name: "Lazer", emoji: "🎮", color: "#60a5fa" },
-    { name: "Moradia", emoji: "🏠", color: "#a3e635" },
-    { name: "Outros", emoji: "📦", color: "#94a3b8" },
-  ];
+  const headerSecret = request.headers.get("x-admin-secret") || "";
+  const authHeader = request.headers.get("authorization") || "";
+  const authorized = safeEqual(headerSecret, expected) || safeEqual(authHeader, `Bearer ${expected}`);
 
-  const existing = await prisma.category.findMany({ select: { name: true } });
-  const existingNames = new Set(existing.map((c) => c.name));
-
-  const toCreate = categoryData.filter((c) => !existingNames.has(c.name));
-  if (toCreate.length > 0) {
-    await prisma.category.createMany({ data: toCreate });
+  if (!authorized) {
+    return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
   }
 
+  const created = await ensureDefaultCategories();
   const all = await prisma.category.findMany({ orderBy: { name: "asc" } });
-  return NextResponse.json({ created: toCreate.length, total: all.length, categories: all });
+  return NextResponse.json({ created, total: all.length, categories: all });
 }
-

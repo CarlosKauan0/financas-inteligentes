@@ -1,9 +1,13 @@
 import { getDashboardData } from "@/lib/queries";
 import { brl } from "@/lib/finance";
+import { requireUserApi } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
+  const user = await requireUserApi();
+  if (!user) return Response.json({ error: "Não autenticado" }, { status: 401 });
+
   const url = new URL(request.url);
   const data = await getDashboardData(url.searchParams.get("mes"));
 

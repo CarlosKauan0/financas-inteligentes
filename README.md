@@ -2,7 +2,7 @@
 
 App pessoal de finanças para **cartões compartilhados, parcelas e valores a receber de terceiros** — com simulador preditivo, insights automáticos, Open Finance (Pluggy), PWA instalável e APK Android via Capacitor.
 
-> Feito para uso pessoal e single-user. Todos os valores são tratados em **BRL (pt-BR)**.
+> Feito para uso **multiusuário**: cada conta tem login próprio (e-mail/senha ou Google) e dados financeiros 100% isolados. Todos os valores são tratados em **BRL (pt-BR)**.
 > Regra central: a fatura mostra o valor **cheio**, mas o seu custo real é apenas a **sua parte**. A parte de terceiros vira cobrança automaticamente.
 
 ---
@@ -557,3 +557,55 @@ Fluxo funcional para testar manualmente:
 ## 📄 Licença
 
 Projeto pessoal/privado. Use, adapte e mantenha seus dados em segurança. Não há garantia financeira — confira sempre os valores na fatura do seu banco.
+
+---
+
+## 🔐 Multiusuário, login e segurança
+
+O app agora suporta várias contas no mesmo deploy, com isolamento total por `userId`:
+
+| Recurso | Como funciona |
+|---|---|
+| **Cadastro** | `/register` cria a conta com e-mail + senha (hash `scrypt`). A primeira conta exige `SETUP_TOKEN` para reivindicar os dados antigos. |
+| **Login** | `/login` com e-mail/senha **ou** “Entrar com Google” (OAuth 2.0 + PKCE, `id_token` validado contra o JWKS do Google). |
+| **Sessão** | Cookie `HttpOnly`, `SameSite=Lax`, `Secure` em produção, assinado com HMAC (`AUTH_SECRET`), com versão de sessão validada no banco. |
+| **Sair de todos** | Incrementa `sessionVersion` e invalida todos os dispositivos. |
+| **Pluggy** | Cada usuário conecta o próprio banco em **Ajustes → Open Finance**, sem painel externo. As conexões ficam na tabela `PluggyConnection`. |
+| **Cron** | O rollover mensal roda para todos os usuários. |
+| **Privacidade** | Toda leitura/escrita passa por `requireUser()` e filtra por `userId`; IDs de outra conta retornam “não encontrado”. |
+
+### Variáveis de ambiente novas
+
+```env
+AUTH_SECRET="..."            # >= 32 caracteres
+SETUP_TOKEN="..."            # código do primeiro cadastro (fallback: APP_PASSWORD)
+ADMIN_SECRET="..."           # /api/admin/seed-categories
+GOOGLE_CLIENT_ID="..."
+GOOGLE_CLIENT_SECRET="..."
+# opcional: GOOGLE_REDIRECT_URI="https://seu-app.vercel.app/api/auth/google/callback"
+```
+
+No Google Cloud Console, cadastre como redirect URI:
+`https://SEU-APP.vercel.app/api/auth/google/callback` e, para desenvolvimento,
+`http://localhost:3000/api/auth/google/callback`.
+
+### Migração dos dados antigos
+
+`prisma db push` aplica as colunas `userId` opcionais e as novas tabelas `User`/`PluggyConnection`.
+Na primeira conta criada, `claimLegacyData()` vincula os registros órfãos (`userId = null`),
+as configurações e o `PLUGGY_ITEM_ID` legado ao proprietário — protegido por advisory lock no Postgres.
+
+### Testes
+
+```bash
+npm test              # 11 testes de sessão, senha, redirect, e-mail, CSV e CSRF
+npm run test:security # auditoria estática de rotas, cookies, escopo e segredos
+npm run test:all      # ambos
+```
+
+### Correção da “tela preta” ao salvar
+
+- Nunca revalidar o layout inteiro: `revalidateApp()` revalida apenas as rotas do app.
+- Server Actions preservam `NEXT_REDIRECT` e têm `try/catch` com mensagem amigável.
+- `src/app/error.tsx` e `src/app/global-error.tsx` mostram uma tela de recuperação em vez de preto.
+- O service worker sobe de versão e recarrega uma vez quando há deploy novo (evita cache antigo).

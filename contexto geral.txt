@@ -1,13 +1,14 @@
 ================================================================================
 FINANÇAS INTELIGENTES — CONTEXTO GERAL E ARQUITETURA DO PROJETO
 ================================================================================
-Última atualização: Novembro de 2026
+Última atualização: 19/11/2026 (auditoria completa de segurança, Pluggy, integridade e performance)
 Repositório: https://github.com/CarlosKauan0/financas-inteligentes
 Deploy Produção: https://financas-inteligentes-ten.vercel.app
 Branch principal: main
-Banco de dados: PostgreSQL (Supabase aws-0-sa-east-1 São Paulo) via Prisma ORM
+Banco de dados: PostgreSQL (Supabase aws-0-sa-east-1 São Paulo) via Prisma ORM 6.19.3
 Hospedagem: Vercel (Região gru1 - São Paulo)
-APK Android: Capacitor 6 (Gradle 8.7, JDK 21, Android SDK Platform 34)
+APK Android: Capacitor 7 (Gradle 8.7, JDK 21, Android SDK Platform 34)
+Autenticação: e-mail/senha (scrypt) + Google OAuth 2.0 (PKCE), sessão HMAC stateless
 
 --------------------------------------------------------------------------------
 1. OBJETIVO DO APLICATIVO
@@ -25,29 +26,45 @@ Ele resolve um problema que a maioria dos apps tradicionais não atende:
 --------------------------------------------------------------------------------
 2. STACK TECNOLÓGICA
 --------------------------------------------------------------------------------
-- Next.js 15 (App Router, React Server Components, Server Actions)
+- Next.js 15.5.29 (App Router, React Server Components, Server Actions)
 - TypeScript estrito
 - Tailwind CSS com tema Dark Mode sofisticado
-- Prisma ORM 5 com pooler PgBouncer porta 6543 e directUrl porta 5432
+- Prisma ORM 6.19.3 com pooler PgBouncer porta 6543 e directUrl porta 5432
 - Supabase PostgreSQL em São Paulo (aws-0-sa-east-1)
 - Google Gemini API (v1beta) com fallback automático em cascata:
   gemini-2.5-flash -> gemini-1.5-flash -> gemini-1.5-pro -> parser local regex
 - Open Finance Pluggy (API v2 com paginação por cursor)
-- Capacitor para empacotar em APK Android
+- Capacitor 7 para empacotar em APK Android
+- Autenticação sem dependências extras: node:crypto (scrypt + HMAC) e OAuth Google manual
+  (authorization code + PKCE + validação local do id_token via JWKS)
 
 --------------------------------------------------------------------------------
 3. MODELO DE DADOS (PRISMA SCHEMA)
 --------------------------------------------------------------------------------
+- User: conta de acesso multiusuário. Campos: email (único), name, passwordHash (scrypt,
+  opcional para contas só-Google), googleId, avatarUrl, emailVerified, sessionVersion
+  (incrementado em "sair de todos os dispositivos"), createdAt/updatedAt.
 - UserProfile: dados do dono (renda mensal, margem de segurança, chave Pix, whatsapp).
+  Relação 1:1 com User via userId (único).
 - Person: pessoas com quem divide contas ou de quem recebe (kind: THIRD, SELF, RECURRING).
 - Card: cartões de crédito (nome, emissor, limite, dia de fechamento, dia de vencimento, externalId Pluggy).
 - Category: categorias de gastos com emoji e cor (Alimentação, Saúde, Academia, Pet, etc.).
+  Catálogo COMPARTILHADO do sistema (não possui userId).
 - Transaction: compra original ou receita. Guarda valor total, titularidade (MINE, THIRD, SPLIT),
   splitMinePercent, firstReferenceMonth (YYYY-MM), installmentsTotal, se é recorrente ou deferredToNext.
 - Installment: cada parcela materializada mês a mês (referenceMonth, number, total, amount, mineAmount, thirdAmount, paid).
-- Setting: configurações de chave-valor (ex: activeMonth, invoice_override_${cardId}_${month}).
-- MonthlyCycle: registro de virada de mês (rollover) de cada mês.
-- AuditLog: log de ações críticas e erros de integrações.
+- Setting: configurações de chave-valor. A PK continua sendo "key", mas as chaves são
+  prefixadas por usuário: `${userId}:activeMonth`, `${userId}:invoice_override_${cardId}_${month}`.
+- MonthlyCycle: registro de virada de mês (rollover) de cada mês (único por userId+month).
+- AuditLog: log de ações críticas e erros de integrações (agora com userId).
+- PluggyConnection: conexão bancária POR USUÁRIO. Campos: itemId (único), connectorName,
+  status, lastSyncAt, userId. Substitui o antigo localStorage + PLUGGY_ITEM_ID global.
+
+IMPORTANTE (isolamento): todas as tabelas financeiras (UserProfile, Person, Card, Transaction,
+Installment, MonthlyCycle, Setting, AuditLog, PluggyConnection) têm `userId` opcional apenas
+para permitir a migração dos dados legados. Toda leitura/escrita em runtime filtra por userId.
+Uniques compostos garantem isolamento: @@unique([userId, externalId]) em Card/Transaction,
+@@unique([userId, month]) em MonthlyCycle.
 
 --------------------------------------------------------------------------------
 4. REGRAS DE NEGÓCIO E FÓRMULAS FINANCEIRAS
@@ -158,16 +175,291 @@ D) VIRADA DO MÊS (ROLLOVER):
     - Conexão Bancária 1-Clique para Usuário Final (Pluggy Connect Widget):
       * PluggyPanel atualizado com botão "➕ Conectar Meu Banco" que abre o widget oficial do Pluggy direto na tela
         para o usuário final escolher o banco e autenticar com segurança, salvando e sincronizando automaticamente.
+    - Multiusuário, segurança e correção da tela preta (19/11/2026):
+      * Implementação completa, detalhes técnicos e resultados de teste na SEÇÃO 7 deste documento.
 
 --------------------------------------------------------------------------------
 6. GUIA PARA NOVOS AGENTES / DESENVOLVEDORES
 --------------------------------------------------------------------------------
-- Para rodar checagens de tipos: cmd /c "npx tsc --noEmit" (no Windows/PowerShell)
-- Para testar build de produção: cmd /c "npx next build"
-- Para gerar novo APK Android: cmd /c "node scripts/build-apk.mjs"
-- Para criar/ajustar migrações: cmd /c "npx prisma db push"
-- NUNCA reintroduza 'revalidatePath("/", "layout")'; use sempre 'revalidateApp()'.
-- Sempre use <input type="text" inputMode="decimal"> para moedas e formate com round2() ou numberFrom(),
-  pois <input type="number"> descarta vírgula em navegadores brasileiros.
+- No Windows/PowerShell use `npm.cmd` e `npx.cmd` (o `.cmd` evita o bloqueio de scripts `.ps1`).
+  O código de saída 1 pode aparecer em execuções bem-sucedidas do npm por causa de stderr; confira a saída.
+- Checagem de tipos: `npx.cmd tsc --noEmit`.
+- Build de produção: `npm.cmd run build` (roda `prisma generate` antes do `next build`).
+  ATENÇÃO: o build carrega o `.env` real (banco de produção). Não rode migrações destrutivas por causa disso.
+- Testes: `npm.cmd test` (11 testes de segurança) e `npm.cmd run test:security`
+  (auditoria estática). `npm.cmd run test:all` roda os dois.
+- Backup somente-leitura do banco: `npx.cmd tsx scripts/backup-db.ts` gera JSON em `backups/`
+  (pasta no .gitignore). Use antes de qualquer alteração de schema.
+- Alternar provider do Prisma: `node scripts/set-db-provider.mjs sqlite` (dev local)
+  ou `node scripts/set-db-provider.mjs postgresql` (produção, adiciona directUrl).
+  O `prisma/schema.prisma` commitado DEVE ficar em `postgresql` + `directUrl`.
+- Schema no Supabase: `npx.cmd prisma db push --skip-generate`. Já foi aplicado uma vez com
+  `--accept-data-loss` (apenas para criar colunas/índices); NÃO repita alterações destrutivas.
+- Scripts TypeScript com top-level await precisam da extensão `.mts` ao rodar com tsx.
+- Migração versionada de referência: `prisma/migrations/20261119000000_multiuser/migration.sql`
+  (artefato gerado com `prisma migrate diff`; a aplicação real foi via `db push`).
+- Gere novo APK Android: `node scripts/build-apk.mjs`.
+- NUNCA reintroduza `revalidatePath("/", "layout")`; use sempre `revalidateApp()`
+  de `src/lib/revalidate.ts`.
+- Sempre use `<input type="text" inputMode="decimal">` para moedas e formate com round2() ou numberFrom(),
+  pois `<input type="number">` descarta vírgula em navegadores brasileiros.
 - Mantenha os fallbacks locais para que o app continue funcionando 100% offline ou sem chaves de IA.
+- NUNCA consulte `Setting` pela chave crua `"activeMonth"`: use `src/lib/settings.ts`
+  (as chaves reais são prefixadas com `${userId}:`).
+- NUNCA crie um usuário de teste no banco de produção: o primeiro cadastro real reivindica
+  os dados legados (`claimLegacyData`). Teste isolamento em SQLite local.
+- Sessões antigas (cookie v1) foram invalidadas pela mudança para o token v2 — é esperado
+  que todos precisem entrar novamente após o deploy.
+
+================================================================================
+7. MULTIUSUÁRIO, SEGURANÇA E CORREÇÃO DA TELA PRETA (19/11/2026)
+================================================================================
+Esta seção registra a implementação completa feita nesta data. O app deixou de ser
+single-user e passou a aceitar várias contas no mesmo deploy, com isolamento total.
+
+7.1 O QUE FOI ENTREGUE
+--------------------------------------------------------------------------------
+- Cadastro próprio em /register (e-mail + senha, hash scrypt).
+- Login em /login com e-mail/senha OU "Entrar com Google".
+- Sessão assinada (HMAC) em cookie HttpOnly, com versão validada no banco.
+- "Sair" e "Sair de todos os dispositivos" (incrementa sessionVersion).
+- Troca/definição de senha e alteração do nome da conta em /config.
+- Cada usuário conecta o próprio banco em Ajustes → Open Finance, sem painel Pluggy.
+- Correção definitiva da tela preta ao salvar lançamentos/edições.
+- Testes automatizados de segurança + auditoria estática.
+- Backup JSON somente-leitura antes da migração do banco de produção.
+
+7.2 AUTENTICAÇÃO (arquivos e responsabilidades)
+--------------------------------------------------------------------------------
+- src/lib/auth.ts       -> token de sessão v2, Edge-safe:
+                           `v2.<userId>.<sessionVersion>.<expires>.<hmac>`
+                           (HMAC-SHA256 sobre AUTH_SECRET; comparação timing-safe).
+- src/lib/password.ts   -> hash/verify com node:crypto scrypt + salt aleatório;
+                           formato `scrypt$<salt>$<hash>`; política mínima de senha.
+- src/lib/google.ts     -> OAuth 2.0 manual: authorization code + PKCE (S256),
+                           state em cookie, troca de code, validação LOCAL do id_token
+                           (issuer, audience, exp, nonce e assinatura via JWKS do Google).
+- src/lib/session.ts    -> validação da sessão no banco a cada request, requireUser(),
+                           requireUserApi(), setSessionCookie/clearSessionCookie.
+- src/lib/auth-actions.ts -> registerAction, loginAction, logoutAction, logoutAllAction,
+                           changePasswordAction, updateAccountAction.
+- src/lib/security.ts   -> normalizeEmail, safeInternalPath, isSameOrigin (CSRF),
+                           csvCell (anti CSV injection), safeEqual.
+- src/lib/settings.ts   -> leitura/escrita de Setting sempre prefixada por `${userId}:`.
+- src/lib/migration.ts  -> claimLegacyData() com advisory lock no PostgreSQL.
+- src/lib/categories.ts -> catálogo compartilhado + ensureDefaultCategories por usuário.
+- src/lib/revalidate.ts -> revalidateApp() central (única forma de revalidar).
+
+7.3 ROTAS E MIDDLEWARE
+--------------------------------------------------------------------------------
+Públicas:
+- /login, /register
+- /api/auth/google/start, /api/auth/google/callback
+- /api/health, /api/cron/rollover, /api/webhooks/pluggy, /api/admin/seed-categories
+  (estas últimas protegidas por segredo próprio, não por sessão)
+Todo o resto exige sessão, tanto no middleware (Edge) quanto no servidor (requireUser).
+Middleware também redireciona usuário autenticado que tenta abrir /login ou /register.
+
+7.4 ISOLAMENTO DE DADOS
+--------------------------------------------------------------------------------
+- Toda leitura/escrita passa por requireUser() e filtra por userId.
+- IDs pertencentes a outra conta resultam em "não encontrado" (sem vazar dados).
+- Uniques compostos por usuário: Card/Transaction (userId, externalId),
+  MonthlyCycle (userId, month), UserProfile (userId único).
+- Categorias continuam sendo catálogo COMPARTILHADO do sistema (sem userId).
+- Rollover mensal (cron) roda para todos os usuários.
+- Webhook Pluggy resolve o dono pelo itemId em PluggyConnection.
+- Sync valida que o item pertence ao usuário antes de importar.
+
+7.5 MIGRAÇÃO DOS DADOS LEGADOS
+--------------------------------------------------------------------------------
+- Colunas userId são opcionais para permitir migração sem perda.
+- O PRIMEIRO usuário cadastrado reivindica os registros órfãos (userId = null),
+  as configurações e o PLUGGY_ITEM_ID legado via claimLegacyData().
+- O primeiro cadastro exige SETUP_TOKEN (fallback APP_PASSWORD) para impedir que um
+  visitante reivindique dados existentes. Login Google do primeiro usuário fica
+  bloqueado até o dono se cadastrar por e-mail/senha.
+- NUNCA crie usuário de teste em produção antes do dono: ele roubaria a titularidade.
+
+7.6 PLUGGY (OPEN FINANCE) POR USUÁRIO
+--------------------------------------------------------------------------------
+- Tabela PluggyConnection (itemId único, connectorName, status, lastSyncAt, userId).
+- PluggyPanel foi reescrito: recebe as conexões do servidor, inicia o widget oficial,
+  sincroniza por item, sincroniza todos e desconecta. Não usa mais localStorage.
+- Endpoints /api/pluggy/connect-token e /api/pluggy/sync exigem sessão e validam posse.
+- Apenas cartões de crédito são importados para a triagem (contas correntes são ignoradas).
+
+7.7 CORREÇÃO DA "TELA PRETA" AO SALVAR
+--------------------------------------------------------------------------------
+Causas tratadas:
+- Revalidação do layout inteiro (`revalidatePath("/", "layout")`) derrubava o estado
+  do cliente e esgotava o pooler. Substituída por revalidateApp() em 63 arquivos.
+- Server Actions agora preservam NEXT_REDIRECT e têm try/catch com mensagem amigável.
+- Service worker antigo servia bundle velho após deploy. public/sw.js foi para v2.0.0
+  e PwaRegister força update + recarrega UMA vez quando há nova versão.
+- Adicionadas telas de recuperação: src/app/error.tsx, src/app/global-error.tsx e
+  src/app/not-found.tsx (em vez de tela preta, mostram "tentar novamente"/"início").
+- Centralização: toda mutação chama revalidateApp() de src/lib/revalidate.ts.
+
+7.8 SEGURANÇA E TESTES
+--------------------------------------------------------------------------------
+- tests/security.test.mts (11 testes, todos passando):
+  sessão válida/adulterada/expirada/segredo trocado, scrypt + salt, política de senha,
+  safeInternalPath (open redirect), normalizeEmail, csvCell (CSV injection), isSameOrigin.
+- scripts/security-audit.mjs (11 verificações, todas passando):
+  rotas de API exigem sessão/segredo; rotas públicas usam safeEqual; cookie HttpOnly +
+  SameSite + Secure; middleware; ausência de revalidatePath("/", "layout"); escopo userId;
+  Pluggy sem localStorage; .env.example completo; schema multiusuário; senhas sem
+  comparação em texto puro; ausência de chaves hardcoded.
+- Outras proteções: CSRF por SameSite=Lax + isSameOrigin em mutações; throttle de
+  login/cadastro em memória por IP/e-mail; rotas admin com ADMIN_SECRET || CRON_SECRET
+  || SETUP_TOKEN; headers de segurança no next.config.
+- Comandos: `npm run test`, `npm run test:security`, `npm run test:all`.
+
+7.9 BANCO DE PRODUÇÃO E BACKUP
+--------------------------------------------------------------------------------
+- Backup somente-leitura gerado ANTES da migração em backups/ (gitignored):
+  backup-2026-11-19T13-45-55-539Z.json.
+  Conteúdo: 1 UserProfile, 5 Person, 3 Card, 12 Category, 27 Transaction,
+  101 Installment, 1 MonthlyCycle, 1 Setting, 3 AuditLog.
+- Schema aplicado no Supabase via `prisma db push --skip-generate --accept-data-loss`
+  (apenas colunas/índices novos). Dados permaneceram intactos após a migração.
+- Artefato versionado para referência: prisma/migrations/20261119000000_multiuser/migration.sql.
+- O schema commitado está em provider "postgresql" com directUrl (DIRECT_URL).
+
+7.10 VERIFICAÇÃO END-TO-END REALIZADA (SQLite local)
+--------------------------------------------------------------------------------
+Ambiente temporário: provider trocado para sqlite, banco file:./dev.db, seed aplicado,
+depois provider restaurado para postgresql e cliente regenerado.
+- Sem sessão: /, /config, /despesas → 307 para /login; /api/summary → 401.
+- Públicas: /login, /register, /offline, /manifest, /api/health → 200.
+- Com sessão: /, /despesas, /receber, /cartoes, /graficos, /consultor, /inbox, /config,
+  /api/summary, /api/export → 200.
+- Cadastro real via Server Action (multipart): 303 + Set-Cookie fin_session HttpOnly.
+- Login: senha errada → /login?erro=credenciais; senha correta → 303 + cookie.
+- Criação de lançamento: 303 para /despesas?...&ok=criado, item visível na lista.
+- Isolamento entre contas: summary do 2º usuário todo zerado; lançamento de outra conta
+  retorna a UI de "não encontrado", sem exibir dados.
+- `npx tsc --noEmit` limpo e `npm run build` concluído com sucesso.
+Obs.: o teste de navegador real não rodou (browser desktop desconectado); o fluxo foi
+validado por requisições HTTP reais contra o dev server.
+
+7.11 DEPLOY E CONFIGURAÇÃO PENDENTE
+--------------------------------------------------------------------------------
+Ainda falta configurar na Vercel (produção):
+- GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET (sem eles o botão Google não funciona).
+- SETUP_TOKEN (obrigatório para o primeiro cadastro em produção).
+- ADMIN_SECRET (para /api/admin/seed-categories).
+- GOOGLE_REDIRECT_URI (opcional; senão usa a origem da requisição).
+Redirect URI a cadastrar no Google Cloud Console:
+  https://financas-inteligentes-ten.vercel.app/api/auth/google/callback
+Passos após o deploy:
+1. Dono cria a PRIMEIRA conta em /register usando o SETUP_TOKEN (reivindica os dados).
+2. Testar login com Google.
+3. Regenerar APK se necessário: node scripts/build-apk.mjs.
+Obs.: sessões antigas (cookie v1) são invalidadas pela mudança para o token v2.
+
+7.12 ARQUIVOS NOVOS/PRINCIPAIS ALTERADOS
+--------------------------------------------------------------------------------
+Novos: src/lib/{auth,password,google,session,auth-actions,security,settings,migration,
+categories,revalidate}.ts; src/app/{register,api/auth/google/start,api/auth/google/callback,
+error.tsx,global-error.tsx,not-found.tsx}; tests/security.test.mts;
+scripts/{security-audit.mjs,backup-db.ts}; prisma/migrations/20261119000000_multiuser/.
+Alterados: prisma/schema.prisma, prisma/seed.ts, src/middleware.ts, src/lib/{actions,queries,
+pluggy,rollover}.ts, todas as rotas de API, src/app/{login,config}/page.tsx,
+src/components/{PluggyPanel,PwaRegister,OwnershipSplitSelector}.tsx, public/sw.js,
+package.json, .env.example, README.md.
+
+7.13 REGRAS QUE NÃO PODEM REGREDIR
+--------------------------------------------------------------------------------
+- NUNCA usar revalidatePath("/", "layout"); sempre revalidateApp().
+- NUNCA consultar Setting por chave crua; sempre src/lib/settings.ts.
+- NUNCA criar usuário de teste em produção antes do dono.
+- NUNCA reintroduzir itemId do Pluggy em localStorage ou env global.
+- Todas as consultas/mutações financeiras devem filtrar por userId.
+- Categorias são compartilhadas; todo o resto é por usuário.
+- Manter cookie HttpOnly + SameSite=Lax + Secure (em produção).
+
+================================================================================
+8. AUDITORIA COMPLETA E CORREÇÕES DE HARDENING (19/11/2026)
+================================================================================
+Auditoria abrangente nos 6 pilares (AppSec, Pluggy, Integridade Financeira,
+Performance Prisma/Supabase, Frontend/Mobile/Capacitor e Qualidade de Código).
+
+8.1 SEGURANÇA & AUTENTICAÇÃO
+--------------------------------------------------------------------------------
+- Account Takeover no Google OAuth corrigido (src/app/api/auth/google/callback/route.ts):
+  * Ao vincular Google a conta pré-existente com emailVerified=false, limpa passwordHash
+    e incrementa sessionVersion (revogando qualquer senha/sessão criada antes).
+  * Revalida userCount === 0 no callback e removeu claimLegacyData do fluxo Google.
+- Loop infinito pós-revogação de sessão corrigido (src/middleware.ts + login/register):
+  * Removido redirect de /login e /register no Edge Middleware (que não checa DB).
+  * Redirecionamento de usuário logado movido para os Server Components via getCurrentUser().
+- Validação de Google id_token endurecida (src/lib/google.ts + start/callback):
+  * Adicionado nonce criptográfico (enviado ao Google, salvo em cookie HttpOnly e validado).
+  * Valida header.alg === "RS256", nbf e faz refresh forçado de JWKS em rotação de kid.
+- Rota /api/admin/seed-categories endurecida e liberada no middleware:
+  * Alterada de GET para POST; segredo aceito apenas via header (x-admin-secret / Bearer).
+  * Adicionada a PUBLIC_PATHS em src/middleware.ts.
+- Hardening geral:
+  * safeEqual() sem early-return por tamanho (loop constante mínimo de 64 iterações).
+  * isSameOrigin() também checa Sec-Fetch-Site e Referer; adicionado em /api/ai/insights.
+  * loginAction executa scrypt dummy para evitar enumeração/timing, unifica mensagem de
+    erro de credenciais e chama resetLoginThrottle() no sucesso; checkLoginThrottle() faz
+    pruneLoginThrottle() automático.
+  * Open redirect corrigido em /lancamento/[id] usando safeInternalPath(query.voltar).
+  * next.config.mjs com HSTS e Content-Security-Policy (compatível com cdn.pluggy.ai);
+    removido X-XSS-Protection depreciado; android:allowBackup="false" no AndroidManifest.
+  * Substituído $queryRawUnsafe por $queryRaw tagged em migration.ts e health/route.ts.
+  * Removida Server Action morta ensureCurrentCycle() e utilitários não usados.
+
+8.2 PLUGGY / OPEN FINANCE
+--------------------------------------------------------------------------------
+- IDOR de itemId corrigido (pluggy.ts, connect-token/route.ts, actions.ts):
+  * createConnectToken(userId) envia options.clientUserId = userId.
+  * registerPluggyConnection() consulta GET /items/{id} na Pluggy e valida clientUserId === userId.
+  * disconnectPluggyAction() revoga o item na Pluggy via DELETE /items/{id} antes de apagar local.
+- Filtro de cartão de crédito corrigido (isCreditCardAccount):
+  * Reconhece type === "CREDIT" + subtype === "CREDIT_CARD" (padrão oficial Pluggy).
+- Paginação GET /v2/transactions corrigida:
+  * Removido pageSize (depreciado na v2) e corrigido uso de payload.next (query string pronta),
+    com proteção contra ciclo (seenPaths) e guarda de 20 páginas.
+- Integridade de lançamentos Pluggy:
+  * Transações PENDING são ignoradas (evita duplicidade PENDING -> POSTED).
+  * Pagamentos de fatura e estornos no cartão (type CREDIT / amount <= 0) não viram despesas.
+  * Parcelas mensais do Pluggy são importadas como 1x no mês (com nota "parcela X de Y")
+    para evitar dupla divisão e duplicação mês a mês.
+  * Webhook filtra eventos relevantes (SYNC_EVENTS), removeu fallback PLUGGY_ITEM_ID global,
+    usa syncPluggyItem (v2) e importTransaction trata P2002 para idempotência em concorrência.
+
+8.3 INTEGRIDADE FINANCEIRA, FUSO HORÁRIO E PERFORMANCE
+--------------------------------------------------------------------------------
+- Corrigido bug de double-shift de mês ao editar parcelas em /lancamento/[id] (SmartAmountInput
+  sempre envia o mês base; o deslocamento -(currentInst - 1) roda uma única vez no servidor).
+- Fuso horário America/Sao_Paulo aplicado em currentMonthKey(), toMonthKey(), formatDateBR(),
+  formatDateTimeBR() e billingMonthForDate(date, closingDay) para compras pós-fechamento.
+- round2() corrigido para ser simétrico em negativos; invoiceOverrides aplicado antes do
+  cálculo de saldoLiquido; setPersonPaidAction alinhado com receitas fixas de terceiros.
+- Atomicidade e fim de N+1:
+  * bulk-import e createTransactionAction usam prisma.$transaction + installment.createMany.
+  * getDashboardData filtra parcelas pela janela relevante (-5 a +48 meses) e removeu query
+    descartada de cycles.
+  * rollover.ts e syncPluggyItem pré-carregam registros em lote (batch) antes de inserir.
+  * categorize.ts tipado sem any, não cacheia lista vazia e limpa cache após seed.
+
+8.4 FRONTEND, MOBILE, MIGRAÇÃO E TESTES
+--------------------------------------------------------------------------------
+- Hydration mismatch corrigido em PluggyPanel.tsx (formatDateTimeBR com timezone fixo) e
+  botão Desconectar atualizado para SubmitButton + guard contra sync concorrente.
+- AiTextImport corrige limpeza explícita para "none" (Avulso/Nenhuma) e /receber passa
+  data.cards e data.persons completos (e tipagem InstLite[] sem any).
+- /config com inputs monetários type="text" inputMode="decimal" e formulários inline de
+  edição de Pessoas e Cartões em largura total para mobile; /lancamento/[id] usando
+  OwnershipSplitSelector.
+- PwaRegister usa janela temporal no sessionStorage (evita travar futuras atualizações).
+- Corrigido migration.sql corrompido (removido stderr do PowerShell e mojibake), UTF-8 em
+  package.json, GEMINI_MODEL="gemini-2.5-flash" + PLUGGY_BASE_URL em .env.example, e
+  scripts/backup-db.ts atualizado para incluir User e PluggyConnection sem SQL bruto.
+- Obs. APK/Capacitor: Login com Google em WebView nativa pode esbarrar em disallowed_useragent
+  do Google — para uso no APK recomenda-se login por e-mail/senha ou integrar @capacitor/browser.
 ================================================================================

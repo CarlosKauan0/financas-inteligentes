@@ -1,6 +1,8 @@
 import { cache } from "react";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
+import { requireUser } from "./session";
+import { settingKey } from "./settings";
 import {
   buildInsights,
   buildProjection,
@@ -68,17 +70,21 @@ export type DashboardData = {
 };
 
 export const getActiveMonth = cache(async (): Promise<string> => {
-  const setting = await prisma.setting.findUnique({ where: { key: "activeMonth" } });
+  const user = await requireUser();
+  const setting = await prisma.setting.findUnique({
+    where: { key: settingKey(user.id, "activeMonth") },
+  });
   if (setting && isValidMonthKey(setting.value)) return setting.value;
   return currentMonthKey();
 });
 
 export const getProfile = cache(async (): Promise<Profile> => {
-  const profile = await prisma.userProfile.findUnique({ where: { id: "me" } });
+  const user = await requireUser();
+  const profile = await prisma.userProfile.findUnique({ where: { userId: user.id } });
   return (
     profile ?? {
-      id: "me",
-      name: "Você",
+      id: user.id,
+      name: user.name || "Você",
       pixKey: null,
       monthlyIncome: 0,
       safetyMargin: 20,
@@ -88,57 +94,73 @@ export const getProfile = cache(async (): Promise<Profile> => {
 });
 
 export const getDashboardData = cache(async (monthInput?: string | null): Promise<DashboardData> => {
-  const [
-    activeMonthSetting,
-    profileRow,
-    cardRows,
-    personRows,
-    installments,
-    pendingTriage,
-    allDeferredRows,
-    cycles,
-    overrideSettings,
-  ] = await Promise.all([
-    prisma.setting.findUnique({ where: { key: "activeMonth" } }),
-    prisma.userProfile.findUnique({ where: { id: "me" } }),
-    prisma.card.findMany({ where: { active: true }, orderBy: { name: "asc" } }),
-    prisma.person.findMany({ where: { active: true }, orderBy: { name: "asc" } }),
-    prisma.installment.findMany({ include: installmentInclude, orderBy: { referenceMonth: "asc" } }),
-    prisma.transaction.count({ where: { status: "PENDING_TRIAGE" } }),
-    prisma.transaction.findMany({
-      where: {
-        deferredToNext: true,
-        status: "CONFIRMED",
-      },
-      include: { card: true, person: true, category: true },
-      orderBy: { firstReferenceMonth: "asc" },
-    }),
-    prisma.monthlyCycle.findMany({ orderBy: { month: "desc" }, take: 6 }),
-    prisma.setting.findMany({ where: { key: { startsWith: "invoice_override_" } } }),
-  ]);
+  const user = await requireUser();
+  const userId = user.id;
+  const overridePrefix = settingKey(userId, "invoice_override_");
 
+  const activeMonthSetting = await prisma.setting.findUnique({
+    where: { key: settingKey(userId, "activeMonth") },
+  });
   const activeMonth =
     activeMonthSetting && isValidMonthKey(activeMonthSetting.value)
       ? activeMonthSetting.value
       : currentMonthKey();
 
   const month = isValidMonthKey(monthInput) ? monthInput : activeMonth;
-  const deferredRows = allDeferredRows.filter((tx) => tx.firstReferenceMonth > month);
+  const minReferenceMonth = addMonths(month, -5);
+  const maxReferenceMonth = addMonths(month, 48);
+
+  const [
+    profileRow,
+    cardRows,
+    personRows,
+    installments,
+    pendingTriage,
+    allDeferredRows,
+    overrideSettings,
+  ] = await Promise.all([
+    prisma.userProfile.findUnique({ where: { userId } }),
+    prisma.card.findMany({ where: { userId, active: true }, orderBy: { name: "asc" } }),
+    prisma.person.findMany({ where: { userId, active: true }, orderBy: { name: "asc" } }),
+    prisma.installment.findMany({
+      where: {
+        transaction: { userId },
+        referenceMonth: { gte: minReferenceMonth, lte: maxReferenceMonth },
+      },
+      include: installmentInclude,
+      orderBy: { referenceMonth: "asc" },
+    }),
+    prisma.transaction.count({ where: { userId, status: "PENDING_TRIAGE" } }),
+    prisma.transaction.findMany({
+      where: {
+        userId,
+        deferredToNext: true,
+        status: "CONFIRMED",
+        firstReferenceMonth: { gt: month },
+      },
+      include: { card: true, person: true, category: true },
+      orderBy: { firstReferenceMonth: "asc" },
+    }),
+    prisma.setting.findMany({ where: { key: { startsWith: overridePrefix } } }),
+  ]);
+
+  const deferredRows = allDeferredRows;
 
   const invoiceOverrides: Record<string, number> = {};
-  for (const s of overrideSettings) {
-    if (s.key.endsWith(`_${month}`)) {
-      const parts = s.key.split("_");
-      const cardId = parts[2];
-      const val = parseFloat(s.value);
-      if (cardId && !isNaN(val) && val > 0) invoiceOverrides[cardId] = val;
-    }
+  for (const setting of overrideSettings) {
+    const suffix = setting.key.slice(overridePrefix.length);
+    const match = suffix.match(/^(.+)_(\d{4}-\d{2})$/);
+    if (!match) continue;
+    const [, cardId, settingMonth] = match;
+    if (settingMonth !== month || !cardId) continue;
+    const value = parseFloat(setting.value);
+    if (!Number.isNaN(value) && value > 0) invoiceOverrides[cardId] = value;
   }
 
   const profile: Profile =
     profileRow ?? {
-      id: "me",
-      name: "Você",
+      id: user.id,
+      name: user.name || "Você",
       pixKey: null,
       monthlyIncome: 0,
       safetyMargin: 20,
@@ -212,20 +234,24 @@ export const getDashboardData = cache(async (monthInput?: string | null): Promis
 });
 
 export const getCategories = cache(async () => {
+  await requireUser();
   return prisma.category.findMany({ orderBy: { name: "asc" } });
 });
 
 export const getCards = cache(async () => {
-  return prisma.card.findMany({ where: { active: true }, orderBy: { name: "asc" } });
+  const user = await requireUser();
+  return prisma.card.findMany({ where: { userId: user.id, active: true }, orderBy: { name: "asc" } });
 });
 
 export const getPersons = cache(async () => {
-  return prisma.person.findMany({ where: { active: true }, orderBy: { name: "asc" } });
+  const user = await requireUser();
+  return prisma.person.findMany({ where: { userId: user.id, active: true }, orderBy: { name: "asc" } });
 });
 
 export const getTransactionById = cache(async (id: string) => {
-  return prisma.transaction.findUnique({
-    where: { id },
+  const user = await requireUser();
+  return prisma.transaction.findFirst({
+    where: { id, userId: user.id },
     include: {
       card: true,
       person: true,
@@ -236,41 +262,62 @@ export const getTransactionById = cache(async (id: string) => {
 });
 
 export const getInboxData = cache(async () => {
+  const user = await requireUser();
+  const userId = user.id;
   const [transactions, persons, cards, categories] = await Promise.all([
     prisma.transaction.findMany({
-      where: { status: "PENDING_TRIAGE" },
+      where: { userId, status: "PENDING_TRIAGE" },
       include: { card: true, person: true, category: true },
       orderBy: { purchaseDate: "desc" },
     }),
-    prisma.person.findMany({ where: { active: true }, orderBy: { name: "asc" } }),
-    prisma.card.findMany({ where: { active: true }, orderBy: { name: "asc" } }),
+    prisma.person.findMany({ where: { userId, active: true }, orderBy: { name: "asc" } }),
+    prisma.card.findMany({ where: { userId, active: true }, orderBy: { name: "asc" } }),
     prisma.category.findMany({ orderBy: { name: "asc" } }),
   ]);
   return { transactions, persons, cards, categories };
 });
 
+export const getPluggyConnections = cache(async () => {
+  const user = await requireUser();
+  return prisma.pluggyConnection.findMany({
+    where: { userId: user.id },
+    orderBy: { createdAt: "asc" },
+  });
+});
+
 export const getSettingsData = cache(async () => {
-  const [profile, cards, persons, categories, cycles, settings, transactionsCount, installmentsCount, lastLog] =
+  const user = await requireUser();
+  const userId = user.id;
+  const prefix = `${userId}:`;
+
+  const [profile, cards, persons, categories, cycles, settingRows, transactionsCount, installmentsCount, lastLog, connections] =
     await Promise.all([
       getProfile(),
-      prisma.card.findMany({ orderBy: { createdAt: "asc" } }),
-      prisma.person.findMany({ orderBy: { createdAt: "asc" } }),
+      prisma.card.findMany({ where: { userId }, orderBy: { createdAt: "asc" } }),
+      prisma.person.findMany({ where: { userId }, orderBy: { createdAt: "asc" } }),
       prisma.category.findMany({ orderBy: { name: "asc" } }),
-      prisma.monthlyCycle.findMany({ orderBy: { month: "desc" }, take: 8 }),
-      prisma.setting.findMany({ orderBy: { key: "asc" } }),
-      prisma.transaction.count(),
-      prisma.installment.count(),
-      prisma.auditLog.findFirst({ orderBy: { createdAt: "desc" } }),
+      prisma.monthlyCycle.findMany({ where: { userId }, orderBy: { month: "desc" }, take: 8 }),
+      prisma.setting.findMany({ where: { userId }, orderBy: { key: "asc" } }),
+      prisma.transaction.count({ where: { userId } }),
+      prisma.installment.count({ where: { transaction: { userId } } }),
+      prisma.auditLog.findFirst({ where: { userId }, orderBy: { createdAt: "desc" } }),
+      prisma.pluggyConnection.findMany({ where: { userId }, orderBy: { createdAt: "asc" } }),
     ]);
+
   return {
     profile,
+    account: user,
     cards,
     persons,
     categories,
     cycles,
-    settings,
+    settings: settingRows.map((setting) => ({
+      ...setting,
+      key: setting.key.startsWith(prefix) ? setting.key.slice(prefix.length) : setting.key,
+    })),
     counts: { transactions: transactionsCount, installments: installmentsCount },
     lastLog,
+    connections,
   };
 });
 

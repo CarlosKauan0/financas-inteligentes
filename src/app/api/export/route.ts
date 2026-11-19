@@ -1,20 +1,21 @@
 import { prisma } from "@/lib/prisma";
-import { getActiveMonth } from "@/lib/queries";
+import { getActiveMonthFor } from "@/lib/settings";
 import { isValidMonthKey } from "@/lib/months";
+import { requireUserApi } from "@/lib/session";
+import { csvCell } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
 
-function cell(value: unknown): string {
-  return `"${String(value ?? "").replace(/"/g, '""')}"`;
-}
-
 export async function GET(request: Request) {
+  const user = await requireUserApi();
+  if (!user) return Response.json({ error: "Não autenticado" }, { status: 401 });
+
   const url = new URL(request.url);
   const monthParam = url.searchParams.get("mes");
-  const month = isValidMonthKey(monthParam) ? monthParam : await getActiveMonth();
+  const month = isValidMonthKey(monthParam) ? monthParam : await getActiveMonthFor(user.id);
 
   const installments = await prisma.installment.findMany({
-    where: { referenceMonth: month },
+    where: { referenceMonth: month, transaction: { userId: user.id } },
     include: {
       transaction: { include: { card: true, person: true, category: true } },
     },
@@ -55,11 +56,11 @@ export async function GET(request: Request) {
       item.transaction.category?.name ?? "",
       item.transaction.recurring ? "sim" : "nao",
     ]
-      .map(cell)
+      .map(csvCell)
       .join(";"),
   );
 
-  const csv = `\uFEFF${[header.map(cell).join(";"), ...rows].join("\r\n")}`;
+  const csv = `\uFEFF${[header.map(csvCell).join(";"), ...rows].join("\r\n")}`;
 
   return new Response(csv, {
     headers: {

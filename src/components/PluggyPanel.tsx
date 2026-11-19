@@ -1,57 +1,82 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
+import { disconnectPluggyAction } from "@/lib/actions";
+import { formatDateTimeBR } from "@/lib/months";
+import { SubmitButton } from "@/components/forms";
+
+export type PluggyConnectionView = {
+  id: string;
+  itemId: string;
+  connectorName: string | null;
+  status: string;
+  lastSyncAt: string | null;
+};
+
+type PluggyConnectInstance = { init: () => void };
+
+type PluggyWindow = Window & {
+  PluggyConnect?: new (options: Record<string, unknown>) => PluggyConnectInstance;
+};
 
 export default function PluggyPanel({
   configured,
-  defaultItemId = "",
+  connections = [],
 }: {
   configured: boolean;
-  defaultItemId?: string;
+  connections?: PluggyConnectionView[];
 }) {
-  const [itemId, setItemId] = useState(defaultItemId);
-  const [token, setToken] = useState<string | null>(null);
+  const router = useRouter();
   const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState<"connect" | "sync" | null>(null);
+  const syncingRef = useRef(false);
 
-  useEffect(() => {
+  async function syncItem(itemId: string, connectorName?: string) {
+    if (syncingRef.current) return;
+    syncingRef.current = true;
+    setLoading("sync");
+    setError(null);
     try {
-      const saved = localStorage.getItem("pluggy_item_id");
-      if (saved) {
-        setItemId(saved);
-      } else if (defaultItemId) {
-        setItemId(defaultItemId);
-      }
-    } catch {
-      // Ignora erro em ambientes restritos de storage
-    }
-  }, [defaultItemId]);
-
-  function handleItemIdChange(val: string) {
-    setItemId(val);
-    try {
-      localStorage.setItem("pluggy_item_id", val);
-    } catch {
-      // noop
+      const response = await fetch("/api/pluggy/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ itemId, connectorName }),
+      });
+      const payload = (await response.json()) as {
+        created?: number;
+        skipped?: number;
+        accounts?: number;
+        cards?: number;
+        error?: string;
+      };
+      if (!response.ok) throw new Error(payload.error ?? "Falha na sincronização");
+      setMessage(
+        `✅ ${payload.created ?? 0} nova(s) transação(ões) enviada(s) para a triagem, ${payload.skipped ?? 0} já existente(s).`,
+      );
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Falha ao sincronizar.");
+    } finally {
+      syncingRef.current = false;
+      setLoading(null);
     }
   }
 
   async function connectBank() {
     if (!configured) return;
     setLoading("connect");
+    setError(null);
     setMessage("Iniciando conexão segura com seu banco...");
     try {
-      // 1. Obter Connect Token da API
       const response = await fetch("/api/pluggy/connect-token", { method: "POST" });
       const payload = (await response.json()) as { accessToken?: string; error?: string };
       if (!response.ok || !payload.accessToken) {
         throw new Error(payload.error ?? "Não foi possível gerar a sessão bancária.");
       }
 
-      setToken(payload.accessToken);
-
-      // 2. Carregar o script oficial do Pluggy Connect se ainda não estiver na página
-      if (!(window as any).PluggyConnect) {
+      if (!(window as PluggyWindow).PluggyConnect) {
         setMessage("Carregando ambiente seguro do Open Finance...");
         await new Promise<void>((resolve, reject) => {
           const script = document.createElement("script");
@@ -65,75 +90,62 @@ export default function PluggyPanel({
       }
 
       setMessage("Abrindo janela de seleção de bancos...");
-      const PluggyConnect = (window as any).PluggyConnect;
+      const PluggyConnect = (window as PluggyWindow).PluggyConnect;
+      if (!PluggyConnect) throw new Error("Widget do Open Finance indisponível.");
+
       const pluggy = new PluggyConnect({
         connectToken: payload.accessToken,
         includeSandbox: true,
-        onSuccess: async (itemData: any) => {
-          const newId = itemData.item?.id;
+        onSuccess: async (itemData: {
+          item?: { id?: string; connector?: { name?: string } };
+        }) => {
+          const itemId = itemData.item?.id;
           const bankName = itemData.item?.connector?.name || "Banco";
-          if (newId) {
-            const currentIds = itemId
-              .split(/[,;\n]+/)
-              .map((s) => s.trim())
-              .filter(Boolean);
-            if (!currentIds.includes(newId)) {
-              currentIds.push(newId);
-            }
-            const updated = currentIds.join(", ");
-            handleItemIdChange(updated);
-            setMessage(`✅ ${bankName} conectado com sucesso! Sincronizando lançamentos do cartão...`);
-            await syncWithId(updated);
+          if (itemId) {
+            setMessage(`✅ ${bankName} conectado! Sincronizando lançamentos do cartão...`);
+            await syncItem(itemId, bankName);
           }
         },
-        onError: (err: any) => {
-          console.error("Pluggy error:", err);
-          setMessage(`Erro na conexão: ${err?.message || "Conexão cancelada ou expirada."}`);
+        onError: (err: { message?: string }) => {
+          setError(`Erro na conexão: ${err?.message || "Conexão cancelada ou expirada."}`);
           setLoading(null);
         },
-        onClose: () => {
-          setLoading(null);
-        },
+        onClose: () => setLoading(null),
       });
 
       pluggy.init();
-    } catch (error) {
-      setMessage(`❌ ${error instanceof Error ? error.message : "Falha ao conectar banco."}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Falha ao conectar banco.");
       setLoading(null);
     }
   }
 
-  async function syncWithId(idToSync: string) {
+  async function syncAll() {
     setLoading("sync");
+    setError(null);
     try {
       const response = await fetch("/api/pluggy/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ itemId: idToSync }),
+        body: JSON.stringify({}),
       });
       const payload = (await response.json()) as {
         created?: number;
         skipped?: number;
         accounts?: number;
-        cards?: number;
         error?: string;
       };
       if (!response.ok) throw new Error(payload.error ?? "Falha na sincronização");
-      const count = idToSync.split(/[,;\n]+/).filter(Boolean).length;
       setMessage(
-        `✅ ${count > 1 ? `${count} bancos sincronizados: ` : ""}${payload.created ?? 0} nova(s) transação(ões) enviada(s) para a triagem, ${payload.skipped ?? 0} já existente(s) (${payload.accounts ?? 0} cartão(ões)).`,
+        `✅ ${payload.created ?? 0} nova(s) transação(ões) enviada(s) para a triagem, ${payload.skipped ?? 0} já existente(s).`,
       );
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Falha ao sincronizar.");
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Falha ao sincronizar.");
     } finally {
       setLoading(null);
     }
   }
-
-  const connectedList = itemId
-    .split(/[,;\n]+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
 
   return (
     <div className="space-y-4">
@@ -143,110 +155,108 @@ export default function PluggyPanel({
             configured ? "border-mint/20 bg-mint/10 text-mint" : "border-sun/20 bg-sun/10 text-sun"
           }`}
         >
-          {configured ? "Open Finance Ativo" : "Credenciais Open Finance Ausentes"}
+          {configured ? "Open Finance ativo" : "Credenciais ausentes"}
         </span>
         <span className="text-[10px] text-slate-500">
           {configured
-            ? "Conecte seus bancos automaticamente sem sair do app."
-            : "Preencha PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET na Vercel para conectar bancos."}
+            ? "Conecte seus bancos dentro do app, sem passar pelo painel do Pluggy."
+            : "Preencha PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET para conectar bancos."}
         </span>
       </div>
 
-      {/* ── BOTÃO PRINCIPAL PARA O USUÁRIO FINAL ── */}
       <div className="rounded-2xl border border-mint/20 bg-gradient-to-r from-mint/[0.08] to-mint/[0.02] p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h4 className="text-sm font-bold text-slate-100 flex items-center gap-1.5">
-              🏦 Conectar Banco / Cartão
+            <h4 className="flex items-center gap-1.5 text-sm font-bold text-slate-100">
+              🏦 Conectar banco / cartão
             </h4>
             <p className="mt-0.5 text-xs text-slate-400">
-              Conecte Nubank, PicPay, Renner, Inter ou qualquer outro banco suportado em 1 clique.
+              Nubank, PicPay, Renner, Inter ou qualquer banco suportado pelo Open Finance.
             </p>
           </div>
           <button
             type="button"
             onClick={connectBank}
             disabled={!configured || loading !== null}
-            className="btn-primary text-xs font-bold py-2.5 px-4 shadow-lg shadow-mint/10 whitespace-nowrap"
+            className="btn-primary whitespace-nowrap px-4 py-2.5 text-xs font-bold shadow-lg shadow-mint/10"
           >
-            {loading === "connect" ? "Carregando..." : "➕ Conectar Meu Banco"}
+            {loading === "connect" ? "Carregando..." : "➕ Conectar meu banco"}
           </button>
         </div>
 
-        {connectedList.length > 0 && (
-          <div className="mt-4 pt-3 border-t border-white/5 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
+        {connections.length > 0 && (
+          <div className="mt-4 space-y-2 border-t border-white/5 pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-slate-300">
-                Bancos conectados ({connectedList.length}):
+                Conexões ({connections.length})
               </span>
-              {connectedList.map((id) => (
-                <span
-                  key={id}
-                  className="rounded-lg border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-mono text-slate-300"
-                >
-                  {id.slice(0, 10)}...
-                </span>
-              ))}
+              <button
+                type="button"
+                onClick={syncAll}
+                disabled={loading !== null}
+                className="btn-ghost btn-xs text-mint hover:bg-mint/10"
+              >
+                {loading === "sync" ? "Sincronizando..." : "🔄 Sincronizar agora"}
+              </button>
             </div>
-
-            <button
-              type="button"
-              onClick={() => syncWithId(itemId)}
-              disabled={loading !== null}
-              className="btn-ghost btn-xs text-mint hover:bg-mint/10"
-            >
-              {loading === "sync" ? "Sincronizando..." : "🔄 Sincronizar Faturas Agora"}
-            </button>
+            {connections.map((connection) => (
+              <div
+                key={connection.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-[12px] font-semibold text-slate-200">
+                    {connection.connectorName || "Conexão bancária"}
+                  </p>
+                  <p className="font-mono text-[10px] text-slate-500">
+                    {connection.itemId.slice(0, 14)}… ·{" "}
+                    {connection.lastSyncAt
+                      ? `sincronizado ${formatDateTimeBR(connection.lastSyncAt)}`
+                      : "nunca sincronizado"}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => syncItem(connection.itemId)}
+                    disabled={loading !== null}
+                    className="btn-ghost btn-xs"
+                  >
+                    Sincronizar
+                  </button>
+                  <form action={disconnectPluggyAction}>
+                    <input type="hidden" name="id" value={connection.id} />
+                    <SubmitButton
+                      className="btn-ghost btn-xs text-coral hover:bg-coral/10"
+                      pendingLabel="Removendo..."
+                      confirm="Desconectar esta conta bancária? A conexão também será revogada na Pluggy."
+                    >
+                      Desconectar
+                    </SubmitButton>
+                  </form>
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </div>
 
       {message && (
-        <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-slate-200 animate-fade-up">
+        <div className="animate-fade-up rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-slate-200">
           {message}
         </div>
       )}
-
-      {/* ── OPÇÕES AVANÇADAS / IDs MANUAIS ── */}
-      <details className="group">
-        <summary className="cursor-pointer select-none text-[11px] text-slate-500 hover:text-slate-300 transition list-none flex items-center gap-1">
-          <span className="group-open:hidden">▶</span>
-          <span className="hidden group-open:inline">▼</span>
-          Opções avançadas (IDs manuais de bancos e Webhook)
-        </summary>
-        <div className="mt-3 space-y-3 rounded-xl border border-white/5 bg-white/[0.01] p-3 text-xs">
-          <label className="block">
-            <span className="label">IDs dos Bancos (separados por vírgula)</span>
-            <input
-              value={itemId}
-              onChange={(event) => handleItemIdChange(event.target.value)}
-              placeholder="id_banco1, id_banco2"
-              className="input font-mono text-xs mt-1"
-            />
-          </label>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => syncWithId(itemId)}
-              disabled={!itemId.trim() || loading !== null}
-              className="btn-ghost btn-xs"
-            >
-              Forçar sincronização manual
-            </button>
-          </div>
-          {token && (
-            <div className="rounded-lg border border-white/5 bg-ink-950/80 p-2">
-              <span className="text-[10px] text-slate-500 block">Último connect token gerado:</span>
-              <code className="text-[10px] text-mint break-all">{token}</code>
-            </div>
-          )}
-          <p className="text-[10px] text-slate-600 leading-relaxed">
-            Webhook: <code className="text-slate-400">POST /api/webhooks/pluggy</code> com secret{" "}
-            <code className="text-slate-400">PLUGGY_WEBHOOK_SECRET</code>. Apenas cartões de crédito são
-            importados para a triagem.
-          </p>
+      {error && (
+        <div className="rounded-xl border border-coral/20 bg-coral/10 px-3.5 py-2.5 text-xs text-coral">
+          ❌ {error}
         </div>
-      </details>
+      )}
+
+      <p className="text-[10px] leading-relaxed text-slate-600">
+        Webhook: <code className="text-slate-400">POST /api/webhooks/pluggy</code> com{" "}
+        <code className="text-slate-400">PLUGGY_WEBHOOK_SECRET</code>. Apenas cartões de crédito são
+        importados para a triagem.
+      </p>
     </div>
   );
 }

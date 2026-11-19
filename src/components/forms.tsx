@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useFormStatus } from "react-dom";
+import { whatsappLink } from "@/lib/finance";
 
 export function SubmitButton({
   children,
@@ -79,7 +80,7 @@ export function WhatsAppButton({
 }) {
   return (
     <a
-      href={`https://wa.me/?text=${encodeURIComponent(message)}`}
+      href={whatsappLink(message)}
       target="_blank"
       rel="noreferrer"
       className={className}

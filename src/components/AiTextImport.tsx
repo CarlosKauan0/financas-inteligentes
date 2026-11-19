@@ -101,19 +101,32 @@ export function AiTextImport({
     const personMap: Record<string, string> = {};
     persons.forEach((p) => { personMap[p.name.toUpperCase()] = p.id; });
 
-    // Aplica as seleções manuais do usuário
-    const finalEntries = toImport.map((entry, localIdx) => {
-      const globalIdx = entries.findIndex((e) => e === entry);
-      return {
-        ...entry,
-        cardHint: cardAssign[globalIdx]
-          ? (cards.find((c) => c.id === cardAssign[globalIdx])?.name ?? entry.cardHint)
-          : entry.cardHint,
-        personName: personAssign[globalIdx]
-          ? (persons.find((p) => p.id === personAssign[globalIdx])?.name ?? entry.personName)
-          : entry.personName,
-      };
-    });
+    // Aplica as seleções manuais do usuário (respeitando limpeza explícita para "none")
+    const finalEntries = entries
+      .map((entry, globalIdx) => ({ entry, globalIdx }))
+      .filter(({ globalIdx }) => selected[globalIdx])
+      .map(({ entry, globalIdx }) => {
+        const assignedCard = cardAssign[globalIdx];
+        const assignedPerson = personAssign[globalIdx];
+        const cardHint =
+          assignedCard === undefined
+            ? entry.cardHint
+            : assignedCard === "none"
+            ? null
+            : (cards.find((c) => c.id === assignedCard)?.name ?? null);
+        const personName =
+          assignedPerson === undefined
+            ? entry.personName
+            : assignedPerson === "none"
+            ? null
+            : (persons.find((p) => p.id === assignedPerson)?.name ?? null);
+        return {
+          ...entry,
+          cardHint,
+          personName,
+          ownership: !personName ? ("MINE" as const) : entry.ownership,
+        };
+      });
 
     try {
       const res = await fetch("/api/ai/bulk-import", {

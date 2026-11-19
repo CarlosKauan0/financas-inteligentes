@@ -3,7 +3,7 @@ import { MonthNav } from "@/components/MonthNav";
 import Simulator from "@/components/Simulator";
 import AiInsightsPanel from "@/components/AiInsightsPanel";
 import { Badge, Progress, SectionTitle, Stat } from "@/components/ui";
-import { brl } from "@/lib/finance";
+import { brl, round2 } from "@/lib/finance";
 import { getDashboardData } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +26,7 @@ export default async function ConsultorPage({
   const { summary } = data;
   const hasKey = Boolean(process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY);
   const free = summary.saldoProjetado;
-  const reserve = (summary.incomeBaseline * data.profile.safetyMargin) / 100;
+  const reserve = round2((summary.incomeBaseline * data.profile.safetyMargin) / 100);
 
   return (
     <AppShell>

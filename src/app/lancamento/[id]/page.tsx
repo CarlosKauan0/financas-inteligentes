@@ -4,8 +4,10 @@ import AppShell from "@/components/AppShell";
 import { SubmitButton } from "@/components/forms";
 import { Badge, SectionTitle } from "@/components/ui";
 import { SmartAmountInput } from "@/components/SmartAmountInput";
-import { brl, cleanDescription } from "@/lib/finance";
+import { OwnershipSplitSelector } from "@/components/OwnershipSplitSelector";
+import { brl, cleanDescription, round2 } from "@/lib/finance";
 import { monthLabel } from "@/lib/months";
+import { safeInternalPath } from "@/lib/security";
 import { getCards, getCategories, getPersons, getTransactionById } from "@/lib/queries";
 import { deleteTransactionAction, updateTransactionAction } from "@/lib/actions";
 
@@ -30,11 +32,13 @@ export default async function TransactionPage({
 
   if (!transaction) notFound();
 
-  const back = query.voltar?.startsWith("/") ? query.voltar : "/despesas";
+  const back = safeInternalPath(query.voltar, "/despesas");
   const remaining = transaction.installments.filter((item) => !item.archived);
-  const paidTotal = transaction.installments
-    .filter((item) => item.paid)
-    .reduce((acc, item) => acc + item.thirdAmount, 0);
+  const paidTotal = round2(
+    transaction.installments
+      .filter((item) => item.paid)
+      .reduce((acc, item) => acc + item.thirdAmount, 0),
+  );
 
   return (
     <AppShell>
@@ -120,33 +124,18 @@ export default async function TransactionPage({
               ))}
             </select>
           </label>
-          <label>
-            <span className="label">Pessoa / terceiro</span>
-            <select name="personId" defaultValue={transaction.personId ?? "none"} className="select">
-              <option value="none">Minha</option>
-              {persons.map((person) => (
-                <option key={person.id} value={person.id}>
-                  {person.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span className="label">Titularidade</span>
-            <select name="ownership" defaultValue={transaction.ownership} className="select">
-              <option value="MINE">Minha parte (100%)</option>
-              <option value="THIRD">Terceiro (100%)</option>
-              <option value="SPLIT">Dividir (split)</option>
-            </select>
-          </label>
-          <label>
-            <span className="label">Minha parte no split (%)</span>
-            <input name="splitMinePercent" type="number" min={0} max={100} defaultValue={transaction.splitMinePercent} className="input" />
-          </label>
-          <label>
+          <div className="sm:col-span-2">
+            <OwnershipSplitSelector
+              persons={persons}
+              initialPersonId={transaction.personId ?? "none"}
+              initialOwnership={transaction.ownership}
+              initialSplitPercent={transaction.splitMinePercent}
+            />
+          </div>
+          <label className="sm:col-span-2">
             <span className="label">Categoria</span>
             <select name="categoryId" defaultValue={transaction.categoryId ?? "none"} className="select">
-              <option value="none">Sem categoria</option>
+              <option value="none">✨ Automática (IA / Palavras-chave)</option>
               {categories.map((category) => (
                 <option key={category.id} value={category.id}>
                   {category.emoji} {category.name}

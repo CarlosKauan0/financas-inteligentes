@@ -8,8 +8,8 @@ import {
   brl,
   buildChargeMessage,
   cleanDescription,
-  installmentLabel,
   pct,
+  type InstLite,
   type PersonReceivable,
 } from "@/lib/finance";
 import { getDashboardData } from "@/lib/queries";
@@ -26,7 +26,7 @@ function MyShareCard({
   userName,
   redirectTo,
 }: {
-  items: any[];
+  items: InstLite[];
   total: number;
   cardsTotal: number;
   avulsosTotal: number;
@@ -314,8 +314,8 @@ export default async function ReceberPage({
 
         <AiTextImport
           month={data.month}
-          cards={[]}
-          persons={summary.people.map((p) => ({ id: p.person.id, name: p.person.name }))}
+          cards={data.cards.map((c) => ({ id: c.id, name: c.name }))}
+          persons={data.persons.map((p) => ({ id: p.id, name: p.name }))}
         />
 
         {/* Card de Gastos do Usuário (Sua Parte) */}

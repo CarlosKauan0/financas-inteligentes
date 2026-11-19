@@ -17,7 +17,8 @@ export function brl(value: number | null | undefined): string {
 }
 
 export function round2(value: number): number {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
+  if (!Number.isFinite(value) || value === 0) return 0;
+  return (Math.sign(value) * Math.round((Math.abs(value) + Number.EPSILON) * 100)) / 100;
 }
 
 export function pct(value: number, total: number): number {
@@ -329,14 +330,7 @@ export function summarizeMonth(
   const aReceberPago = round2(thirdExpensesPaid + thirdIncomePaid);
   const aReceberPendente = round2(aReceberTotal - aReceberPago);
 
-  const saldoLiquido = round2(
-    incomeOwn + aReceberPago - faturaTotal - avulsosTotal,
-  );
-  const saldoProjetado = round2(
-    incomeBaseline + thirdExpenses - faturaTotal - avulsosTotal,
-  );
-
-  // Aplica overrides de valor real de fatura do cartão definido pelo usuário
+  // Aplica overrides de valor real de fatura do cartão definido pelo usuário ANTES do saldo de caixa.
   if (invoiceOverrides) {
     for (const [cardId, overrideTotal] of Object.entries(invoiceOverrides)) {
       const entry = cardMap.get(cardId);
@@ -347,6 +341,11 @@ export function summarizeMonth(
       }
     }
   }
+
+  const saldoLiquido = round2(
+    incomeOwn + aReceberPago - faturaTotal - avulsosTotal,
+  );
+  const saldoProjetado = round2(incomeBaseline - minhaParteTotal);
 
   const people: PersonReceivable[] = [];
   const allPersons = new Map(persons.map((p) => [p.id, p]));
@@ -768,7 +767,7 @@ export function buildInsights(
       body: `Você tem ${leaks.length} lançamento(s) pequeno(s) somando ${brl(
         leakTotal,
       )} neste mês (lanches, taxas, estacionamento). Cortar 30% disso liberaria ${brl(
-        leakTotal * 0.3,
+        round2(leakTotal * 0.3),
       )}/mês.`,
     });
   }

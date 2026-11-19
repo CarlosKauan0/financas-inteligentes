@@ -1,4 +1,4 @@
-import { runRollover } from "@/lib/rollover";
+import { runRolloverForAllUsers } from "@/lib/rollover";
 import { safeEqual } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -13,17 +13,22 @@ function authorized(request: Request): boolean {
 }
 
 /**
- * Virada automática de mês (Vercel Cron).
- * Configure em vercel.json: { "crons": [{ "path": "/api/cron/rollover", "schedule": "0 0 1 * *" }] }
- * e defina CRON_SECRET no projeto (a Vercel envia Authorization: Bearer <CRON_SECRET>).
+ * Virada automática de mês para TODOS os usuários (Vercel Cron).
+ * Configure em vercel.json e defina CRON_SECRET no projeto.
  */
 async function handle(request: Request) {
   if (!authorized(request)) {
     return Response.json({ error: "Não autorizado." }, { status: 401 });
   }
   try {
-    const result = await runRollover();
-    return Response.json({ ok: true, ...result });
+    const results = await runRolloverForAllUsers();
+    return Response.json({
+      ok: true,
+      users: results.length,
+      succeeded: results.filter((item) => item.ok).length,
+      failed: results.filter((item) => !item.ok).length,
+      results,
+    });
   } catch (error) {
     return Response.json(
       { error: error instanceof Error ? error.message : "Falha na virada automática." },

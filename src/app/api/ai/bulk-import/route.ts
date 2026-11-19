@@ -3,49 +3,43 @@ import { prisma } from "@/lib/prisma";
 import { buildPlan, cleanDescription } from "@/lib/finance";
 import { addMonths, currentMonthKey, isValidMonthKey } from "@/lib/months";
 import { resolveCategoryId } from "@/lib/categorize";
-import type { ParsedEntry } from "../import-text/route";
+import { requireUserApi } from "@/lib/session";
+import { isSameOrigin } from "@/lib/security";
+import type { ParsedEntry } from "@/lib/import-types";
 
 export type BulkImportRequest = {
   entries: ParsedEntry[];
-  month: string; // "2026-12"
-  cardMap: Record<string, string>; // cardHint (lowercase) -> cardId
-  personMap: Record<string, string>; // personName (uppercase) -> personId
+  month: string;
+  cardMap?: Record<string, string>;
+  personMap?: Record<string, string>;
 };
 
 export type BulkImportResponse =
   | { ok: true; created: number; errors: string[] }
   | { ok: false; error: string };
 
-async function syncInstallments(transactionId: string) {
-  const transaction = await prisma.transaction.findUnique({ where: { id: transactionId } });
-  if (!transaction) return;
-  const plan = buildPlan({
-    amount: transaction.amount,
-    installmentsTotal: transaction.installmentsTotal,
-    ownership: transaction.ownership,
-    splitMinePercent: transaction.splitMinePercent,
-    firstReferenceMonth: transaction.firstReferenceMonth,
-  });
-  const months = plan.map((item) => item.referenceMonth);
-  await prisma.installment.deleteMany({ where: { transactionId, referenceMonth: { notIn: months } } });
-  for (const item of plan) {
-    await prisma.installment.upsert({
-      where: { transactionId_referenceMonth: { transactionId, referenceMonth: item.referenceMonth } },
-      update: { number: item.number, total: item.total, amount: item.amount, mineAmount: item.mineAmount, thirdAmount: item.thirdAmount },
-      create: { transactionId, ...item },
-    });
-  }
-}
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  const user = await requireUserApi();
+  if (!user) return NextResponse.json({ ok: false, error: "Não autenticado." }, { status: 401 });
+  if (!isSameOrigin(request)) return NextResponse.json({ ok: false, error: "Origem inválida." }, { status: 403 });
+
   try {
     const body = (await request.json()) as BulkImportRequest;
-    const { entries, cardMap = {}, personMap = {} } = body;
     const month = isValidMonthKey(body.month) ? body.month : currentMonthKey();
+    const entries = Array.isArray(body.entries) ? body.entries.slice(0, 200) : [];
 
-    if (!Array.isArray(entries) || entries.length === 0) {
+    if (entries.length === 0) {
       return NextResponse.json<BulkImportResponse>({ ok: false, error: "Nenhuma entrada para importar." }, { status: 400 });
     }
+
+    // Mapa confiável vem do servidor (nunca do cliente).
+    const [userCards, userPersons] = await Promise.all([
+      prisma.card.findMany({ where: { userId: user.id }, select: { id: true, name: true } }),
+      prisma.person.findMany({ where: { userId: user.id }, select: { id: true, name: true } }),
+    ]);
 
     let created = 0;
     const errors: string[] = [];
@@ -63,30 +57,33 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           | "THIRD"
           | "SPLIT";
 
-        // Resolve cartão pelo hint
         let cardId: string | null = null;
         if (entry.cardHint) {
           const hint = entry.cardHint.toLowerCase();
-          cardId = Object.entries(cardMap).find(([k]) => k.toLowerCase().includes(hint) || hint.includes(k.toLowerCase()))?.[1] ?? null;
+          cardId =
+            userCards.find(
+              (card) =>
+                card.name.toLowerCase().includes(hint) || hint.includes(card.name.toLowerCase()),
+            )?.id ?? null;
         }
 
-        // Resolve pessoa pelo nome
         let personId: string | null = null;
         if (entry.personName) {
-          const pName = entry.personName.toUpperCase();
-          personId =
-            Object.entries(personMap).find(([k]) => k.toUpperCase() === pName || pName.includes(k.toUpperCase()))?.[1] ?? null;
-          // Se não achou no mapa, tenta criar/buscar no DB
-          if (!personId) {
-            const existing = await prisma.person.findFirst({ where: { name: { equals: entry.personName, mode: "insensitive" } } });
-            if (existing) {
-              personId = existing.id;
-            } else {
-              const created_ = await prisma.person.create({
-                data: { name: entry.personName, color: "#a855f7", emoji: "👤" },
-              });
-              personId = created_.id;
-            }
+          const personName = entry.personName.trim().slice(0, 80);
+          const existing = userPersons.find(
+            (person) =>
+              person.name.toUpperCase() === personName.toUpperCase() ||
+              personName.toUpperCase().includes(person.name.toUpperCase()),
+          );
+          if (existing) {
+            personId = existing.id;
+          } else {
+            const createdPerson = await prisma.person.create({
+              data: { userId: user.id, name: personName, color: "#a855f7", emoji: "🟢" },
+              select: { id: true, name: true },
+            });
+            userPersons.push(createdPerson);
+            personId = createdPerson.id;
           }
         }
 
@@ -98,48 +95,66 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
             ? Math.min(installmentsTotal, entry.installmentNumber)
             : 1;
 
-        // Se for compra parcelada em andamento (ex: parcela 11 de 12 a R$ 137,50):
-        // O valor digitado é o valor da parcela mensal, e a 1ª parcela começou meses atrás.
         const firstReferenceMonth =
-          installmentsTotal > 1
-            ? addMonths(targetMonth, -(installmentNumber - 1))
-            : targetMonth;
+          installmentsTotal > 1 ? addMonths(targetMonth, -(installmentNumber - 1)) : targetMonth;
 
         const totalAmount =
           installmentsTotal > 1
             ? Math.round(Math.abs(entry.amount) * installmentsTotal * 100) / 100
-            : Math.abs(entry.amount);
+            : Math.round(Math.abs(entry.amount) * 100) / 100;
 
-        const splitMinePercent = Math.min(100, Math.max(0, entry.splitMinePercent ?? 100));
+        const effectiveOwnership = !personId ? "MINE" : ownership;
+        const splitMinePercent =
+          effectiveOwnership === "THIRD"
+            ? 0
+            : effectiveOwnership === "MINE"
+            ? 100
+            : Math.min(100, Math.max(0, entry.splitMinePercent ?? 50));
 
         const cleanDesc = cleanDescription(entry.description, entry.personName);
         const categoryId = await resolveCategoryId(prisma, cleanDesc || entry.description, kind);
+        const totalInst = kind === "INCOME" ? 1 : installmentsTotal;
 
-        const transaction = await prisma.transaction.create({
-          data: {
-            description: (cleanDesc || entry.description).slice(0, 180),
-            kind,
-            amount: totalAmount,
-            purchaseDate: new Date(),
-            firstReferenceMonth,
-            installmentsTotal: kind === "INCOME" ? 1 : installmentsTotal,
-            ownership,
-            splitMinePercent,
-            cardId: kind === "INCOME" ? null : cardId,
-            personId,
-            categoryId,
-            source: "MANUAL",
-            status: "CONFIRMED",
-            recurring: false,
-            deferredToNext,
-            notes: entry.notes || null,
-          },
+        const plan = buildPlan({
+          amount: totalAmount,
+          installmentsTotal: totalInst,
+          ownership: effectiveOwnership,
+          splitMinePercent,
+          firstReferenceMonth,
         });
 
-        await syncInstallments(transaction.id);
-        created++;
-      } catch (err) {
-        errors.push(`"${entry.description}": ${err instanceof Error ? err.message : String(err)}`);
+        // Atomicidade: cria transação + todas as parcelas em lote (elimina N+1 e órfãos).
+        await prisma.$transaction(async (db) => {
+          const transaction = await db.transaction.create({
+            data: {
+              userId: user.id,
+              description: (cleanDesc || entry.description).slice(0, 180),
+              kind,
+              amount: totalAmount,
+              purchaseDate: new Date(),
+              firstReferenceMonth,
+              installmentsTotal: totalInst,
+              ownership: effectiveOwnership,
+              splitMinePercent,
+              cardId: kind === "INCOME" ? null : cardId,
+              personId,
+              categoryId,
+              source: "MANUAL",
+              status: "CONFIRMED",
+              recurring: false,
+              deferredToNext,
+              notes: entry.notes ? String(entry.notes).slice(0, 500) : null,
+            },
+          });
+
+          await db.installment.createMany({
+            data: plan.map((item) => ({ transactionId: transaction.id, ...item })),
+          });
+        });
+
+        created += 1;
+      } catch (error) {
+        errors.push(`"${entry.description}": ${error instanceof Error ? error.message : String(error)}`);
       }
     }
 
@@ -149,4 +164,3 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json<BulkImportResponse>({ ok: false, error: "Erro interno ao importar." }, { status: 500 });
   }
 }
-

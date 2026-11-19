@@ -24,6 +24,7 @@ const CURRENT = process.env.SEED_MONTH || addMonths(monthKey(new Date()), 1);
 
 async function main() {
   console.log("🧹 Limpando dados antigos...");
+  await prisma.pluggyConnection.deleteMany();
   await prisma.auditLog.deleteMany();
   await prisma.installment.deleteMany();
   await prisma.transaction.deleteMany();
@@ -34,10 +35,17 @@ async function main() {
   await prisma.card.deleteMany();
   await prisma.userProfile.deleteMany();
 
+  console.log("👤 Usuário de demonstração...");
+  const user = await prisma.user.upsert({
+    where: { email: "dev@local" },
+    update: { name: "Carlos" },
+    create: { email: "dev@local", name: "Carlos", emailVerified: true },
+  });
+
   console.log("👤 Perfil...");
   await prisma.userProfile.create({
     data: {
-      id: "me",
+      userId: user.id,
       name: "Carlos",
       pixKey: "carlos@exemplo.com",
       monthlyIncome: 3200,
@@ -48,17 +56,18 @@ async function main() {
 
   console.log("🟢 Pessoas...");
   const [mae, junior, raquel, pai, michely] = await Promise.all([
-    prisma.person.create({ data: { name: "Mãe", emoji: "🟢", color: "#34d399", kind: "THIRD" } }),
-    prisma.person.create({ data: { name: "Junior", emoji: "🟢", color: "#38bdf8", kind: "THIRD" } }),
-    prisma.person.create({ data: { name: "Raquel", emoji: "🟢", color: "#f472b6", kind: "THIRD" } }),
-    prisma.person.create({ data: { name: "Pai", emoji: "🟢", color: "#fbbf24", kind: "RECURRING" } }),
-    prisma.person.create({ data: { name: "Michely", emoji: "🟢", color: "#a78bfa", kind: "THIRD" } }),
+    prisma.person.create({ data: { userId: user.id, name: "Mãe", emoji: "🟢", color: "#34d399", kind: "THIRD" } }),
+    prisma.person.create({ data: { userId: user.id, name: "Junior", emoji: "🟢", color: "#38bdf8", kind: "THIRD" } }),
+    prisma.person.create({ data: { userId: user.id, name: "Raquel", emoji: "🟢", color: "#f472b6", kind: "THIRD" } }),
+    prisma.person.create({ data: { userId: user.id, name: "Pai", emoji: "🟢", color: "#fbbf24", kind: "RECURRING" } }),
+    prisma.person.create({ data: { userId: user.id, name: "Michely", emoji: "🟢", color: "#a78bfa", kind: "THIRD" } }),
   ]);
 
   console.log("💳 Cartões...");
   const [picpay, nubank, renner] = await Promise.all([
     prisma.card.create({
       data: {
+        userId: user.id,
         name: "PicPay",
         issuer: "PicPay",
         emoji: "🔴",
@@ -70,6 +79,7 @@ async function main() {
     }),
     prisma.card.create({
       data: {
+        userId: user.id,
         name: "Nubank",
         issuer: "Nu Pagamentos",
         emoji: "🔴",
@@ -81,6 +91,7 @@ async function main() {
     }),
     prisma.card.create({
       data: {
+        userId: user.id,
         name: "Renner",
         issuer: "Realize",
         emoji: "🔴",
@@ -151,6 +162,7 @@ async function main() {
     const total = kind === "INCOME" ? 1 : installments;
     const transaction = await prisma.transaction.create({
       data: {
+        userId: user.id,
         description,
         kind,
         amount,
@@ -440,18 +452,18 @@ async function main() {
   console.log("📅 Ciclos mensais...");
   await prisma.monthlyCycle.createMany({
     data: [
-      { month: addMonths(CURRENT, -1), status: "CLOSED", closedAt: new Date() },
-      { month: CURRENT, status: "OPEN" },
+      { userId: user.id, month: addMonths(CURRENT, -1), status: "CLOSED", closedAt: new Date() },
+      { userId: user.id, month: CURRENT, status: "OPEN" },
     ],
   });
   await prisma.setting.createMany({
     data: [
-      { key: "activeMonth", value: CURRENT },
-      { key: "seedVersion", value: "1.0.0" },
+      { key: `${user.id}:activeMonth`, value: CURRENT, userId: user.id },
+      { key: `${user.id}:seedVersion`, value: "1.0.0", userId: user.id },
     ],
   });
   await prisma.auditLog.create({
-    data: { action: "SEED", detail: `Dados de demonstração criados para ${CURRENT}` },
+    data: { userId: user.id, action: "SEED", detail: `Dados de demonstração criados para ${CURRENT}` },
   });
 
   // Resumo rápido no console

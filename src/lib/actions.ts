@@ -1,22 +1,18 @@
 "use server";
 
 import { Prisma } from "@prisma/client";
-import { revalidatePath } from "next/cache";
-import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "./prisma";
 import { buildPlan } from "./finance";
-import { addMonths, currentMonthKey, isValidMonthKey } from "./months";
+import { addMonths, isValidMonthKey } from "./months";
 import { resolveCategoryId } from "./categorize";
-import { getActiveMonth } from "./queries";
 import { runRollover } from "./rollover";
-import {
-  checkLoginThrottle,
-  createSessionToken,
-  isAuthDisabled,
-  isPasswordValid,
-  SESSION_COOKIE,
-} from "./auth";
+import { deletePluggyItem } from "./pluggy";
+import { requireUser } from "./session";
+import { getActiveMonthFor, deleteSetting, invoiceOverrideKey, setSetting } from "./settings";
+import { ensureDefaultCategories } from "./categories";
+import { safeInternalPath } from "./security";
+import { revalidateApp } from "./revalidate";
 
 // ---------------------------------------------------------------- helpers
 
@@ -38,8 +34,7 @@ function bool(value: FormDataEntryValue | null): boolean {
 }
 
 function safePath(value: FormDataEntryValue | null, fallback = "/"): string {
-  const target = text(value);
-  return target.startsWith("/") && !target.startsWith("//") ? target : fallback;
+  return safeInternalPath(typeof value === "string" ? value : null, fallback);
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -57,23 +52,23 @@ function checkRedirect(err: unknown) {
     err !== null &&
     "digest" in err &&
     typeof (err as { digest?: unknown }).digest === "string" &&
-    ((err as { digest: string }).digest.startsWith("NEXT_REDIRECT"))
+    (err as { digest: string }).digest.startsWith("NEXT_REDIRECT")
   ) {
     throw err;
   }
 }
 
-function revalidateApp() {
-  try {
-    revalidatePath("/");
-    revalidatePath("/despesas");
-    revalidatePath("/receber");
-    revalidatePath("/cartoes");
-    revalidatePath("/config");
-    revalidatePath("/inbox");
-  } catch {
-    // ignore
-  }
+/** Garante que cartão/pessoa enviados no formulário pertencem ao usuário. */
+async function ownedCardId(userId: string, value: string): Promise<string | null> {
+  if (!value || value === "none") return null;
+  const card = await prisma.card.findFirst({ where: { id: value, userId }, select: { id: true } });
+  return card?.id ?? null;
+}
+
+async function ownedPersonId(userId: string, value: string): Promise<string | null> {
+  if (!value || value === "none") return null;
+  const person = await prisma.person.findFirst({ where: { id: value, userId }, select: { id: true } });
+  return person?.id ?? null;
 }
 
 async function syncInstallments(transactionId: string, db: Prisma.TransactionClient) {
@@ -113,51 +108,20 @@ async function syncInstallments(transactionId: string, db: Prisma.TransactionCli
   }
 }
 
-// ---------------------------------------------------------------- autenticação
-
-export async function loginAction(formData: FormData) {
-  const nextUrl = safePath(formData.get("next"), "/");
-  if (isAuthDisabled()) redirect(nextUrl);
-
-  const headerStore = await headers();
-  const ip = headerStore.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  if (!checkLoginThrottle(ip)) redirect(withParam("/login", "erro", "muitas-tentativas"));
-
-  const password = text(formData.get("password"));
-  if (!password || !isPasswordValid(password)) {
-    redirect(`${withParam("/login", "erro", "senha")}&next=${encodeURIComponent(nextUrl)}`);
-  }
-
-  const token = await createSessionToken();
-  const cookieStore = await cookies();
-  cookieStore.set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge: 30 * 24 * 60 * 60,
-  });
-  redirect(nextUrl);
-}
-
-export async function logoutAction() {
-  const cookieStore = await cookies();
-  cookieStore.delete(SESSION_COOKIE);
-  redirect("/login");
-}
-
 // ---------------------------------------------------------------- transações
 
 export async function createTransactionAction(formData: FormData) {
+  const user = await requireUser();
+  const userId = user.id;
   const back = safePath(formData.get("redirectTo"), "/despesas");
   const description = text(formData.get("description"));
   if (!description) redirect(withParam(back, "erro", "informe-uma-descricao"));
 
   const amountMode = text(formData.get("amountMode"));
-  let installmentsTotal = clamp(Math.round(numberFrom(formData.get("installments"), 1)), 1, 48);
+  const installmentsTotal = clamp(Math.round(numberFrom(formData.get("installments"), 1)), 1, 48);
   let amount = numberFrom(formData.get("amount"));
 
-  const fallbackMonth = await getActiveMonth();
+  const fallbackMonth = await getActiveMonthFor(userId);
   let firstReferenceMonth = isValidMonthKey(text(formData.get("month")))
     ? text(formData.get("month"))
     : fallbackMonth;
@@ -177,10 +141,8 @@ export async function createTransactionAction(formData: FormData) {
 
   const kindInput = text(formData.get("kind"));
   const kind = ["EXPENSE", "PIX_CREDIT", "INCOME"].includes(kindInput) ? kindInput : "EXPENSE";
-  const personRaw = text(formData.get("personId"));
-  const personId = personRaw && personRaw !== "none" ? personRaw : null;
-  const cardRaw = text(formData.get("cardId"));
-  const cardId = cardRaw && cardRaw !== "none" ? cardRaw : null;
+  const personId = await ownedPersonId(userId, text(formData.get("personId")));
+  const cardId = await ownedCardId(userId, text(formData.get("cardId")));
   const categoryRaw = text(formData.get("categoryId"));
   const categoryId = await resolveCategoryId(
     prisma,
@@ -206,9 +168,8 @@ export async function createTransactionAction(formData: FormData) {
     splitMinePercent = 0;
   } else if (ownership === "SPLIT") {
     splitMinePercent = clamp(numberFrom(formData.get("splitMinePercent"), 50), 0, 100);
-  } else {
-    splitMinePercent = 100;
   }
+
   const deferredToNext = bool(formData.get("deferredToNext"));
   const recurring = bool(formData.get("recurring"));
   if (deferredToNext && amountMode !== "installment") {
@@ -217,14 +178,16 @@ export async function createTransactionAction(formData: FormData) {
 
   try {
     await prisma.$transaction(async (db) => {
+      const totalInst = kind === "INCOME" ? 1 : installmentsTotal;
       const transaction = await db.transaction.create({
         data: {
-          description,
+          userId,
+          description: description.slice(0, 180),
           kind,
           amount,
           purchaseDate: new Date(),
           firstReferenceMonth,
-          installmentsTotal: kind === "INCOME" ? 1 : installmentsTotal,
+          installmentsTotal: totalInst,
           ownership,
           splitMinePercent,
           cardId: kind === "INCOME" ? null : cardId,
@@ -234,10 +197,19 @@ export async function createTransactionAction(formData: FormData) {
           status: "CONFIRMED",
           recurring,
           deferredToNext,
-          notes: text(formData.get("notes")) || null,
+          notes: text(formData.get("notes")).slice(0, 500) || null,
         },
       });
-      await syncInstallments(transaction.id, db);
+      const plan = buildPlan({
+        amount: transaction.amount,
+        installmentsTotal: transaction.installmentsTotal,
+        ownership: transaction.ownership,
+        splitMinePercent: transaction.splitMinePercent,
+        firstReferenceMonth: transaction.firstReferenceMonth,
+      });
+      await db.installment.createMany({
+        data: plan.map((item) => ({ transactionId: transaction.id, ...item })),
+      });
     });
   } catch (err) {
     checkRedirect(err);
@@ -250,16 +222,18 @@ export async function createTransactionAction(formData: FormData) {
 }
 
 export async function updateTransactionAction(formData: FormData) {
+  const user = await requireUser();
+  const userId = user.id;
   const id = text(formData.get("id"));
   const back = safePath(formData.get("redirectTo"), "/despesas");
   if (!id) redirect(back);
 
-  const transaction = await prisma.transaction.findUnique({ where: { id } });
+  const transaction = await prisma.transaction.findFirst({ where: { id, userId } });
   if (!transaction) redirect(withParam(back, "erro", "transacao-nao-encontrada"));
 
   const description = text(formData.get("description")) || transaction.description;
   const amountMode = text(formData.get("amountMode"));
-  let installmentsTotal = clamp(
+  const installmentsTotal = clamp(
     Math.round(numberFrom(formData.get("installments"), transaction.installmentsTotal)),
     1,
     48,
@@ -284,10 +258,8 @@ export async function updateTransactionAction(formData: FormData) {
 
   const kindInput = text(formData.get("kind"));
   const kind = ["EXPENSE", "PIX_CREDIT", "INCOME"].includes(kindInput) ? kindInput : transaction.kind;
-  const personRaw = text(formData.get("personId"));
-  const personId = personRaw && personRaw !== "none" ? personRaw : null;
-  const cardRaw = text(formData.get("cardId"));
-  const cardId = cardRaw && cardRaw !== "none" ? cardRaw : null;
+  const personId = await ownedPersonId(userId, text(formData.get("personId")));
+  const cardId = await ownedCardId(userId, text(formData.get("cardId")));
   const categoryRaw = text(formData.get("categoryId"));
   const categoryId = await resolveCategoryId(
     prisma,
@@ -307,8 +279,6 @@ export async function updateTransactionAction(formData: FormData) {
     splitMinePercent = 0;
   } else if (ownership === "SPLIT") {
     splitMinePercent = clamp(numberFrom(formData.get("splitMinePercent"), transaction.splitMinePercent || 50), 0, 100);
-  } else {
-    splitMinePercent = 100;
   }
 
   try {
@@ -316,7 +286,7 @@ export async function updateTransactionAction(formData: FormData) {
       await db.transaction.update({
         where: { id },
         data: {
-          description,
+          description: description.slice(0, 180),
           amount,
           kind,
           firstReferenceMonth,
@@ -328,7 +298,7 @@ export async function updateTransactionAction(formData: FormData) {
           categoryId,
           recurring: bool(formData.get("recurring")),
           deferredToNext: bool(formData.get("deferredToNext")),
-          notes: text(formData.get("notes")) || null,
+          notes: text(formData.get("notes")).slice(0, 500) || null,
         },
       });
       await syncInstallments(id, db);
@@ -344,12 +314,14 @@ export async function updateTransactionAction(formData: FormData) {
 }
 
 export async function triageAction(formData: FormData) {
+  const user = await requireUser();
+  const userId = user.id;
   const id = text(formData.get("transactionId"));
   const target = text(formData.get("target"));
   const back = safePath(formData.get("redirectTo"), "/inbox");
   if (!id) redirect(back);
 
-  const transaction = await prisma.transaction.findUnique({ where: { id } });
+  const transaction = await prisma.transaction.findFirst({ where: { id, userId } });
   if (!transaction) redirect(back);
 
   let personId: string | null = null;
@@ -357,13 +329,12 @@ export async function triageAction(formData: FormData) {
   let splitMinePercent = transaction.splitMinePercent;
 
   if (target === "split") {
-    const person = text(formData.get("personId"));
-    personId = person && person !== "none" ? person : transaction.personId;
+    personId = (await ownedPersonId(userId, text(formData.get("personId")))) ?? transaction.personId;
     ownership = "SPLIT";
     splitMinePercent = clamp(numberFrom(formData.get("splitMinePercent"), 50), 0, 100);
   } else if (target !== "me" && target) {
-    personId = target;
-    ownership = "THIRD";
+    personId = await ownedPersonId(userId, target);
+    ownership = personId ? "THIRD" : "MINE";
   }
 
   await prisma.$transaction(async (db) => {
@@ -385,20 +356,25 @@ export async function triageAction(formData: FormData) {
 }
 
 export async function toggleInstallmentPaidAction(formData: FormData) {
+  const user = await requireUser();
   const id = text(formData.get("installmentId"));
   const back = safePath(formData.get("redirectTo"), "/receber");
   if (!id) redirect(back);
 
-  const installment = await prisma.installment.findUnique({ where: { id } });
+  const installment = await prisma.installment.findFirst({
+    where: { id, transaction: { userId: user.id } },
+    select: { id: true, paid: true },
+  });
   if (!installment) redirect(back);
 
-  await prisma.installment.update({ where: { id }, data: { paid: !installment.paid } });
+  await prisma.installment.update({ where: { id: installment.id }, data: { paid: !installment.paid } });
   revalidateApp();
   redirect(back);
 }
 
 export async function setPersonPaidAction(formData: FormData) {
-  const personId = text(formData.get("personId"));
+  const user = await requireUser();
+  const personId = await ownedPersonId(user.id, text(formData.get("personId")));
   const month = text(formData.get("month"));
   const back = safePath(formData.get("redirectTo"), "/receber");
   const paid = bool(formData.get("paid"));
@@ -407,8 +383,11 @@ export async function setPersonPaidAction(formData: FormData) {
   const rows = await prisma.installment.findMany({
     where: {
       referenceMonth: month,
-      thirdAmount: { gt: 0 },
-      transaction: { personId },
+      transaction: { personId, userId: user.id },
+      OR: [
+        { thirdAmount: { gt: 0 } },
+        { transaction: { kind: "INCOME", ownership: "THIRD" } },
+      ],
     },
     select: { id: true },
   });
@@ -425,14 +404,14 @@ export async function setPersonPaidAction(formData: FormData) {
 }
 
 export async function deleteTransactionAction(formData: FormData) {
+  const user = await requireUser();
   const id = text(formData.get("id"));
   const back = safePath(formData.get("redirectTo"), "/despesas");
   if (!id) redirect(back);
-  try {
-    await prisma.transaction.delete({ where: { id } });
-  } catch {
-    redirect(withParam(back, "erro", "falha-ao-excluir"));
-  }
+
+  const result = await prisma.transaction.deleteMany({ where: { id, userId: user.id } });
+  if (result.count === 0) redirect(withParam(back, "erro", "transacao-nao-encontrada"));
+
   revalidateApp();
   redirect(withParam(back, "ok", "excluido"));
 }
@@ -440,22 +419,18 @@ export async function deleteTransactionAction(formData: FormData) {
 // ---------------------------------------------------------------- virada de mês
 
 export async function rolloverAction() {
-  const result = await runRollover();
+  const user = await requireUser();
+  const result = await runRollover(undefined, user.id);
   revalidateApp();
-  redirect(
-    `/?mes=${result.to}&virada=${result.archived}-${result.recurringCreated}`,
-  );
+  redirect(`/?mes=${result.to}&virada=${result.archived}-${result.recurringCreated}`);
 }
 
 export async function setActiveMonthAction(formData: FormData) {
+  const user = await requireUser();
   const month = text(formData.get("month"));
   if (!isValidMonthKey(month)) redirect("/config?erro=mes-invalido");
 
-  await prisma.setting.upsert({
-    where: { key: "activeMonth" },
-    update: { value: month },
-    create: { key: "activeMonth", value: month },
-  });
+  await setSetting(user.id, "activeMonth", month);
   revalidateApp();
   redirect(`/?mes=${month}&ok=mes-definido`);
 }
@@ -463,23 +438,25 @@ export async function setActiveMonthAction(formData: FormData) {
 // ---------------------------------------------------------------- configurações
 
 export async function updateProfileAction(formData: FormData) {
-  const profile = await prisma.userProfile.findUnique({ where: { id: "me" } });
+  const user = await requireUser();
+  const profile = await prisma.userProfile.findUnique({ where: { userId: user.id } });
+
   await prisma.userProfile.upsert({
-    where: { id: "me" },
+    where: { userId: user.id },
     update: {
-      name: text(formData.get("name")) || profile?.name || "Você",
-      pixKey: text(formData.get("pixKey")) || null,
+      name: text(formData.get("name")).slice(0, 80) || profile?.name || "Você",
+      pixKey: text(formData.get("pixKey")).slice(0, 200) || null,
       monthlyIncome: Math.max(0, numberFrom(formData.get("monthlyIncome"), profile?.monthlyIncome ?? 0)),
       safetyMargin: clamp(numberFrom(formData.get("safetyMargin"), profile?.safetyMargin ?? 20), 0, 90),
-      whatsapp: text(formData.get("whatsapp")) || null,
+      whatsapp: text(formData.get("whatsapp")).slice(0, 40) || null,
     },
     create: {
-      id: "me",
-      name: text(formData.get("name")) || "Você",
-      pixKey: text(formData.get("pixKey")) || null,
+      userId: user.id,
+      name: text(formData.get("name")).slice(0, 80) || "Você",
+      pixKey: text(formData.get("pixKey")).slice(0, 200) || null,
       monthlyIncome: Math.max(0, numberFrom(formData.get("monthlyIncome"), 0)),
       safetyMargin: clamp(numberFrom(formData.get("safetyMargin"), 20), 0, 90),
-      whatsapp: text(formData.get("whatsapp")) || null,
+      whatsapp: text(formData.get("whatsapp")).slice(0, 40) || null,
     },
   });
   revalidateApp();
@@ -487,15 +464,17 @@ export async function updateProfileAction(formData: FormData) {
 }
 
 export async function createPersonAction(formData: FormData) {
-  const name = text(formData.get("name"));
+  const user = await requireUser();
+  const name = text(formData.get("name")).slice(0, 80);
   if (!name) redirect("/config?erro=nome-obrigatorio");
   await prisma.person.create({
     data: {
+      userId: user.id,
       name,
-      emoji: text(formData.get("emoji")) || "🟢",
+      emoji: text(formData.get("emoji")).slice(0, 8) || "🟢",
       color: text(formData.get("color")) || "#34d399",
       kind: text(formData.get("kind")) === "RECURRING" ? "RECURRING" : "THIRD",
-      whatsapp: text(formData.get("whatsapp")) || null,
+      whatsapp: text(formData.get("whatsapp")).slice(0, 40) || null,
     },
   });
   revalidateApp();
@@ -503,26 +482,30 @@ export async function createPersonAction(formData: FormData) {
 }
 
 export async function togglePersonActiveAction(formData: FormData) {
+  const user = await requireUser();
   const id = text(formData.get("id"));
   if (!id) redirect("/config");
-  const person = await prisma.person.findUnique({ where: { id } });
-  if (person) await prisma.person.update({ where: { id }, data: { active: !person.active } });
+  const person = await prisma.person.findFirst({ where: { id, userId: user.id }, select: { active: true } });
+  if (person) {
+    await prisma.person.updateMany({ where: { id, userId: user.id }, data: { active: !person.active } });
+  }
   revalidateApp();
   redirect("/config?ok=pessoa");
 }
 
 export async function updatePersonAction(formData: FormData) {
+  const user = await requireUser();
   const id = text(formData.get("id"));
-  const name = text(formData.get("name"));
+  const name = text(formData.get("name")).slice(0, 80);
   if (!id || !name) redirect("/config?erro=nome-obrigatorio");
-  await prisma.person.update({
-    where: { id },
+  await prisma.person.updateMany({
+    where: { id, userId: user.id },
     data: {
       name,
-      emoji: text(formData.get("emoji")) || "🟢",
+      emoji: text(formData.get("emoji")).slice(0, 8) || "🟢",
       color: text(formData.get("color")) || "#34d399",
       kind: text(formData.get("kind")) === "RECURRING" ? "RECURRING" : "THIRD",
-      whatsapp: text(formData.get("whatsapp")) || null,
+      whatsapp: text(formData.get("whatsapp")).slice(0, 40) || null,
     },
   });
   revalidateApp();
@@ -530,13 +513,15 @@ export async function updatePersonAction(formData: FormData) {
 }
 
 export async function createCardAction(formData: FormData) {
-  const name = text(formData.get("name"));
+  const user = await requireUser();
+  const name = text(formData.get("name")).slice(0, 80);
   if (!name) redirect("/config?erro=nome-obrigatorio");
   await prisma.card.create({
     data: {
+      userId: user.id,
       name,
-      issuer: text(formData.get("issuer")) || name,
-      emoji: text(formData.get("emoji")) || "🟣",
+      issuer: text(formData.get("issuer")).slice(0, 80) || name,
+      emoji: text(formData.get("emoji")).slice(0, 8) || "🟣",
       color: text(formData.get("color")) || "#8b5cf6",
       limitAmount: Math.max(0, numberFrom(formData.get("limitAmount"), 0)),
       closingDay: clamp(Math.round(numberFrom(formData.get("closingDay"), 25)), 1, 31),
@@ -548,62 +533,49 @@ export async function createCardAction(formData: FormData) {
 }
 
 export async function updateCardAction(formData: FormData) {
+  const user = await requireUser();
   const id = text(formData.get("id"));
   if (!id) redirect("/config");
-  await prisma.card.update({
-    where: { id },
+  const result = await prisma.card.updateMany({
+    where: { id, userId: user.id },
     data: {
-      name: text(formData.get("name")) || undefined,
+      name: text(formData.get("name")).slice(0, 80) || undefined,
       limitAmount: Math.max(0, numberFrom(formData.get("limitAmount"), 0)),
       closingDay: clamp(Math.round(numberFrom(formData.get("closingDay"), 25)), 1, 31),
       dueDay: clamp(Math.round(numberFrom(formData.get("dueDay"), 5)), 1, 31),
     },
   });
+  if (result.count === 0) redirect("/config?erro=cartao-nao-encontrado");
   revalidateApp();
   redirect("/config?ok=cartao-salvo");
 }
 
 export async function deleteCardAction(formData: FormData) {
+  const user = await requireUser();
   const id = text(formData.get("id"));
   if (!id) redirect("/config");
-  // Desvincula transações associadas para não violar foreign key
-  await prisma.transaction.updateMany({
-    where: { cardId: id },
-    data: { cardId: null },
+
+  const card = await prisma.card.findFirst({ where: { id, userId: user.id }, select: { id: true } });
+  if (!card) redirect("/config?erro=cartao-nao-encontrado");
+
+  await prisma.$transaction(async (db) => {
+    await db.transaction.updateMany({ where: { cardId: card.id, userId: user.id }, data: { cardId: null } });
+    await db.card.deleteMany({ where: { id: card.id, userId: user.id } });
   });
-  await prisma.card.delete({
-    where: { id },
-  });
+
   revalidateApp();
   redirect("/config?ok=cartao-excluido");
 }
 
 export async function seedCategoriesAction() {
-  const categoryData = [
-    { name: "Renda", emoji: "💵", color: "#34d399" },
-    { name: "Alimentação", emoji: "🍔", color: "#fbbf24" },
-    { name: "Assinaturas", emoji: "📺", color: "#a78bfa" },
-    { name: "Saúde", emoji: "💊", color: "#fb7185" },
-    { name: "Transporte", emoji: "🚗", color: "#38bdf8" },
-    { name: "Compras", emoji: "🛍️", color: "#f472b6" },
-    { name: "Pet", emoji: "🐾", color: "#f59e0b" },
-    { name: "Academia", emoji: "🏋️", color: "#34d399" },
-    { name: "Presentes", emoji: "🎁", color: "#c084fc" },
-    { name: "Lazer", emoji: "🎮", color: "#60a5fa" },
-    { name: "Moradia", emoji: "🏠", color: "#a3e635" },
-    { name: "Outros", emoji: "📦", color: "#94a3b8" },
-  ];
-  const existing = await prisma.category.findMany({ select: { name: true } });
-  const existingNames = new Set(existing.map((c) => c.name));
-  const toCreate = categoryData.filter((c) => !existingNames.has(c.name));
-  if (toCreate.length > 0) {
-    await prisma.category.createMany({ data: toCreate });
-  }
+  await requireUser();
+  await ensureDefaultCategories();
   revalidateApp();
   redirect("/config?ok=categorias-criadas");
 }
 
 export async function setCardInvoiceOverrideAction(formData: FormData) {
+  const user = await requireUser();
   const cardId = text(formData.get("cardId"));
   const month = text(formData.get("month"));
   const amount = numberFrom(formData.get("amount"), 0);
@@ -611,16 +583,15 @@ export async function setCardInvoiceOverrideAction(formData: FormData) {
 
   if (!cardId || !isValidMonthKey(month)) redirect(back);
 
+  const card = await prisma.card.findFirst({ where: { id: cardId, userId: user.id }, select: { id: true } });
+  if (!card) redirect(withParam(back, "erro", "cartao-nao-encontrado"));
+
   try {
-    const key = `invoice_override_${cardId}_${month}`;
+    const key = invoiceOverrideKey(card.id, month);
     if (amount > 0) {
-      await prisma.setting.upsert({
-        where: { key },
-        update: { value: String(amount) },
-        create: { key, value: String(amount) },
-      });
+      await setSetting(user.id, key, String(amount));
     } else {
-      await prisma.setting.deleteMany({ where: { key } });
+      await deleteSetting(user.id, key);
     }
   } catch (err) {
     checkRedirect(err);
@@ -632,13 +603,21 @@ export async function setCardInvoiceOverrideAction(formData: FormData) {
   redirect(withParam(back, "ok", "fatura-atualizada"));
 }
 
-// ---------------------------------------------------------------- utilidades
+// ---------------------------------------------------------------- Pluggy
 
-export async function ensureCurrentCycle() {
-  const month = currentMonthKey();
-  await prisma.monthlyCycle.upsert({
-    where: { month },
-    update: {},
-    create: { month, status: "OPEN" },
-  });
+export async function disconnectPluggyAction(formData: FormData) {
+  const user = await requireUser();
+  const id = text(formData.get("id"));
+  if (id) {
+    const connection = await prisma.pluggyConnection.findFirst({
+      where: { id, userId: user.id },
+      select: { id: true, itemId: true },
+    });
+    if (connection) {
+      await deletePluggyItem(connection.itemId);
+      await prisma.pluggyConnection.deleteMany({ where: { id: connection.id, userId: user.id } });
+    }
+  }
+  revalidateApp();
+  redirect("/config?ok=banco-desconectado");
 }

@@ -1,23 +1,43 @@
 import type { Metadata } from "next";
-import { loginAction } from "@/lib/actions";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { loginAction } from "@/lib/auth-actions";
 import { SubmitButton } from "@/components/forms";
 import { isAuthDisabled } from "@/lib/auth";
+import { getCurrentUser } from "@/lib/session";
+import { safeInternalPath } from "@/lib/security";
 
+export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Entrar" };
 
 const ERRORS: Record<string, string> = {
-  senha: "Senha incorreta. Tente novamente.",
+  credenciais: "E-mail ou senha incorretos.",
   "muitas-tentativas": "Muitas tentativas. Aguarde alguns minutos.",
+  "use-google": "Esta conta usa login com Google. Use o botão abaixo ou defina uma senha após entrar.",
+  "google-nao-configurado": "Login com Google não está configurado neste servidor.",
+  "google-falhou": "Não foi possível concluir o login com Google. Tente novamente.",
+  "sessao-expirada": "Sua sessão expirou. Entre novamente.",
+};
+
+const OKS: Record<string, string> = {
+  saiu: "Você saiu da sua conta.",
+  "sessoes-encerradas": "Todas as sessões foram encerradas.",
 };
 
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ erro?: string; next?: string }>;
+  searchParams: Promise<{ erro?: string; ok?: string; next?: string }>;
 }) {
   const params = await searchParams;
+  const next = safeInternalPath(params.next, "/");
+  if (!isAuthDisabled() && (await getCurrentUser())) {
+    redirect(next);
+  }
   const error = params.erro ? ERRORS[params.erro] ?? "Não foi possível entrar." : null;
-  const next = params.next?.startsWith("/") ? params.next : "/";
+  const success = params.ok ? OKS[params.ok] ?? null : null;
+  const googleEnabled = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
+  const googleHref = `/api/auth/google/start?next=${encodeURIComponent(next)}`;
 
   return (
     <div className="flex min-h-screen items-center justify-center px-4 py-10">
@@ -39,15 +59,29 @@ export default async function LoginPage({
         <form action={loginAction} className="panel panel-pad space-y-4">
           <input type="hidden" name="next" value={next} />
           <div>
+            <label htmlFor="email" className="label">
+              E-mail
+            </label>
+            <input
+              id="email"
+              name="email"
+              type="email"
+              autoComplete="email"
+              autoFocus
+              required
+              placeholder="voce@exemplo.com"
+              className="input"
+            />
+          </div>
+          <div>
             <label htmlFor="password" className="label">
-              Senha de acesso
+              Senha
             </label>
             <input
               id="password"
               name="password"
               type="password"
               autoComplete="current-password"
-              autoFocus
               required
               placeholder="••••••••"
               className="input"
@@ -58,24 +92,41 @@ export default async function LoginPage({
               {error}
             </p>
           )}
+          {success && (
+            <p className="rounded-xl border border-mint/20 bg-mint/10 px-3 py-2 text-[11px] text-mint">
+              {success}
+            </p>
+          )}
           <SubmitButton className="btn-primary w-full" pendingLabel="Entrando...">
             Entrar
           </SubmitButton>
-          <p className="text-center text-[10px] leading-relaxed text-slate-600">
-            Sessão protegida por cookie assinado. Os dados financeiros nunca saem do seu banco.
-          </p>
         </form>
+
+        {googleEnabled ? (
+          <a href={googleHref} className="btn-ghost mt-3 flex w-full items-center justify-center gap-2">
+            <span className="text-base">G</span> Entrar com Google
+          </a>
+        ) : (
+          <p className="mt-3 rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2 text-center text-[10px] text-slate-500">
+            Login com Google indisponível: configure <code>GOOGLE_CLIENT_ID</code> e{" "}
+            <code>GOOGLE_CLIENT_SECRET</code>.
+          </p>
+        )}
+
+        <p className="mt-5 text-center text-[11px] text-slate-400">
+          Ainda não tem conta?{" "}
+          <Link href={`/register?next=${encodeURIComponent(next)}`} className="font-semibold text-mint hover:underline">
+            Criar conta grátis
+          </Link>
+        </p>
+
+        <p className="mt-3 text-center text-[10px] leading-relaxed text-slate-600">
+          Sessão protegida por cookie HttpOnly assinado. Seus dados financeiros são isolados por conta.
+        </p>
 
         {isAuthDisabled() && (
           <p className="mt-4 rounded-xl border border-sun/20 bg-sun/10 px-3 py-2 text-center text-[11px] text-sun">
             AUTH_DISABLED=true — autenticação desativada em desenvolvimento.
-          </p>
-        )}
-
-        {process.env.NODE_ENV !== "production" && !isAuthDisabled() && (
-          <p className="mt-4 text-center text-[10px] text-slate-600">
-            Dev: a senha padrão está em <code className="text-slate-400">APP_PASSWORD</code> no{" "}
-            <code className="text-slate-400">.env</code>
           </p>
         )}
       </div>

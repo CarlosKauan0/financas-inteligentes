@@ -1,5 +1,5 @@
 /* Finanças Inteligentes — Service Worker */
-const VERSION = "v1.0.0";
+const VERSION = "v2.0.0";
 const STATIC_CACHE = `fin-static-${VERSION}`;
 const OFFLINE_URL = "/offline";
 const PRECACHE = [OFFLINE_URL, "/icon.svg", "/icons/icon-192.png", "/manifest.webmanifest"];
