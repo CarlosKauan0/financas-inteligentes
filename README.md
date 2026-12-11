@@ -1,8 +1,8 @@
 # 💰 Finanças Inteligentes
 
-App pessoal de finanças para **cartões compartilhados, parcelas e valores a receber de terceiros** — com simulador preditivo, insights automáticos, Open Finance (Pluggy), PWA instalável e APK Android via Capacitor.
+App pessoal de finanças open-source para **cartões compartilhados, parcelas e valores a receber de terceiros** — com simulador preditivo, insights automáticos, Open Finance (Pluggy), PWA instalável e APK Android via Capacitor.
 
-> Feito para uso **multiusuário**: cada conta tem login próprio (e-mail/senha ou Google) e dados financeiros 100% isolados. Todos os valores são tratados em **BRL (pt-BR)**.
+> Feito para uso **multiusuário**: cada conta tem login próprio (e-mail/senha ou Google) e dados financeiros 100% isolados por `userId`. Todos os valores são tratados em **BRL (pt-BR)**.
 > Regra central: a fatura mostra o valor **cheio**, mas o seu custo real é apenas a **sua parte**. A parte de terceiros vira cobrança automaticamente.
 
 ---
@@ -19,9 +19,9 @@ App pessoal de finanças para **cartões compartilhados, parcelas e valores a re
 | **Consultor & Simulador** | "Posso gastar?", melhor mês para comprar, alívio das parcelas nos próximos 12 meses, fôlego por mês e insights de risco/vazamento. |
 | **IA opcional** | Análise do mês via Gemini ou OpenAI. Sem chave, o motor de heurísticas local assume — o app continua 100% funcional. |
 | **Gráficos** | Evolução de fatura, sua parte, a receber e saldo. |
-| **Ajustes** | Perfil/Pix, renda, margem de segurança, pessoas, cartões, categorias, integrações, exportação CSV e sessão. |
+| **Ajustes** | Perfil/Pix, renda, margem de segurança, pessoas, cartões, categorias, integrações (Open Finance), exportação CSV e sessões. |
 | **PWA + APK** | Instalável no celular pelo navegador; shell Android (Capacitor) carregando o mesmo site/banco. |
-| **Automação** | Rollover mensal manual e por Vercel Cron; webhook do Pluggy importa novas transações para a triagem. |
+| **Automação** | Rollover mensal manual e por Vercel Cron (para todos os usuários); webhook do Pluggy importa novas transações para a triagem. |
 
 ---
 
@@ -77,10 +77,10 @@ O "melhor mês" é o primeiro mês em que a compra fica segura; se já estiver s
 - **Tailwind CSS** com UI própria no estilo shadcn (dark nativo, mobile-first)
 - **Prisma 6** + **SQLite** no desenvolvimento e **PostgreSQL/Supabase** (ou Neon) em produção
 - **Server Actions** para mutações; **Route Handlers** para API/webhooks
+- **Autenticação multiusuário** com e-mail/senha (`scrypt`), **Google OAuth 2.0 + PKCE**, cookie **HMAC-SHA-256** versionado no banco e Edge Middleware
 - **Capacitor 7** para o shell Android
-- **Pluggy** para Open Finance (opcional)
+- **Pluggy** para Open Finance por usuário (opcional)
 - **Gemini/OpenAI** para análise por IA (opcional)
-- Autenticação single-user por **cookie HMAC assinado** (Edge Middleware)
 
 ---
 
@@ -108,7 +108,7 @@ npm run setup
 npm run dev
 ```
 
-Abra **http://localhost:3000**. A senha é a definida em `APP_PASSWORD` no `.env` (no `.env` de demonstração local: `financas2026`).
+Abra **http://localhost:3000/register** para criar a primeira conta informando o `SETUP_TOKEN` definido no `.env` (fallback: `APP_PASSWORD`, padrão local `financas2026`). A primeira conta reivindica automaticamente os dados de demonstração. Contas seguintes podem ser criadas normalmente com e-mail/senha ou **Entrar com Google**.
 
 > No Windows, se o PowerShell bloquear `npm.ps1`, use `npm.cmd` / `npx.cmd` ou rode `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 > O PowerShell pode reportar exit code 1 mesmo quando o npm termina com sucesso; confira a saída.
@@ -119,7 +119,7 @@ Abra **http://localhost:3000**. A senha é a definida em `APP_PASSWORD` no `.env
 npm run db:seed
 ```
 
-O seed **apaga** os dados existentes e recria o cenário completo. Ele usa o mês atual como referência.
+O seed **apaga** os dados existentes e recria o cenário completo usando o mês atual como referência.
 
 ### Scripts úteis
 
@@ -134,6 +134,9 @@ O seed **apaga** os dados existentes e recria o cenário completo. Ele usa o mê
 | `npm run db:studio` | Prisma Studio |
 | `npm run db:provider postgresql` | Trocar o provider do schema para Postgres |
 | `npm run db:provider sqlite` | Voltar o schema para SQLite |
+| `npm test` | Testes de sessão, senha, redirect, e-mail, CSV e CSRF |
+| `npm run test:security` | Auditoria estática de rotas, cookies, escopo e segredos |
+| `npm run test:all` | Executa testes unitários e auditoria de segurança |
 | `npm run icons` | Regerar ícones do PWA |
 | `npm run cap:add` | Adicionar a plataforma Android |
 | `npm run apk` | Gerar APK debug |
@@ -142,7 +145,7 @@ O seed **apaga** os dados existentes e recria o cenário completo. Ele usa o mê
 
 ## 🌱 Dados de demonstração
 
-O seed reproduz o cenário do briefing e cria **33 transações / 75 parcelas** (números de nov/2026, pois o seed é relativo ao mês atual).
+O seed reproduz o cenário completo e cria **33 transações / 75 parcelas** (valores de referência em nov/2026, pois o seed é relativo ao mês atual).
 
 - **Perfil:** Carlos · renda R$ 3.200 · Pix `carlos@exemplo.com` · margem 20%
 - **Pessoas:** Mãe, Junior, Raquel, Michely e Pai (receita fixa)
@@ -180,11 +183,11 @@ O seed reproduz o cenário do briefing e cria **33 transações / 75 parcelas** 
 ```
 financas-inteligentes/
 ├─ prisma/
-│  ├─ schema.prisma          # modelo de dados (SQLite/Postgres)
+│  ├─ schema.prisma          # modelo de dados multiusuário (SQLite/Postgres)
 │  └─ seed.ts                # cenário de demonstração
 ├─ public/
 │  ├─ manifest.webmanifest   # PWA
-│  ├─ sw.js                  # service worker (network-first)
+│  ├─ sw.js                  # service worker (network-first com versionamento)
 │  └─ icons/                 # ícones gerados
 ├─ scripts/
 │  ├─ set-db-provider.mjs    # alterna SQLite ↔ PostgreSQL
@@ -195,26 +198,28 @@ financas-inteligentes/
 ├─ src/
 │  ├─ app/
 │  │  ├─ page.tsx            # dashboard
+│  │  ├─ error.tsx           # recuperação de erro de rota
+│  │  ├─ global-error.tsx    # recuperação global
 │  │  ├─ inbox/              # triagem
 │  │  ├─ receber/            # valores a receber
 │  │  ├─ despesas/           # despesas a pagar + rollover
 │  │  ├─ cartoes/            # cartões
 │  │  ├─ consultor/          # simulador + insights
 │  │  ├─ graficos/           # gráficos
-│  │  ├─ config/             # ajustes
-│  │  ├─ lancamento/[id]/     # edição de lançamento
-│  │  ├─ login/ · offline/   # auth e fallback offline
-│  │  └─ api/                # summary, export, health, ai, pluggy, cron
+│  │  ├─ config/             # ajustes e conexões Open Finance
+│  │  ├─ lancamento/[id]/    # edição de lançamento
+│  │  ├─ login/ · register/ · offline/  # auth e fallback offline
+│  │  └─ api/                # auth, summary, export, health, ai, pluggy, cron, admin
 │  ├─ components/
 │  ├─ lib/
 │  │  ├─ finance.ts          # núcleo puro: resumo, projeção, simulador, insights, WhatsApp
-│  │  ├─ queries.ts          # leituras do dashboard/config/inbox
-│  │  ├─ actions.ts          # server actions
+│  │  ├─ queries.ts          # leituras isoladas por userId
+│  │  ├─ actions.ts          # server actions com revalidação granular
 │  │  ├─ rollover.ts         # virada de mês
-│  │  ├─ pluggy.ts           # Open Finance
-│  │  ├─ ai.ts               # Gemini/OpenAI + fallback
+│  │  ├─ pluggy.ts           # Open Finance (PluggyConnection)
+│  │  ├─ ai.ts               # Gemini/OpenAI + fallback heurístico
 │  │  ├─ categorize.ts       # auto-tag por palavras-chave
-│  │  ├─ auth.ts             # cookie HMAC
+│  │  ├─ auth.ts             # sessões HMAC, scrypt, OAuth e requireUser()
 │  │  └─ months.ts           # utilitários YYYY-MM
 │  └─ middleware.ts          # proteção de rotas
 ├─ capacitor.config.ts
@@ -230,21 +235,30 @@ Copie `.env.example` para `.env`. **Nunca** commite o `.env`.
 
 | Variável | Obrigatória | Descrição |
 |---|---|---|
-| `DATABASE_URL` | ✅ | `file:./dev.db` no SQLite ou URL do Postgres/Supabase. |
+| `DATABASE_URL` | ✅ | `file:./dev.db` no SQLite ou URL pooler do Postgres/Supabase. |
 | `DIRECT_URL` | Postgres | Conexão direta (porta 5432) usada por `db push`/migrations. |
-| `APP_PASSWORD` | ✅ | Senha da tela `/login`. |
 | `AUTH_SECRET` | ✅ | Segredo do cookie HMAC, 32+ caracteres aleatórios. |
+| `SETUP_TOKEN` | Primeiro cadastro | Código exigido na primeira conta em `/register` para reivindicar dados legados (fallback: `APP_PASSWORD`). |
+| `ADMIN_SECRET` | Opcional | Token para endpoints administrativos (`/api/admin/seed-categories`). |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Opcional | Credenciais para login com Google (OAuth 2.0 + PKCE). |
+| `GOOGLE_REDIRECT_URI` | Opcional | Sobrescreve o callback padrão (`/api/auth/google/callback`). |
 | `AUTH_DISABLED` | — | `true` só em desenvolvimento local. Ignorado em produção. |
 | `CRON_SECRET` | Deploy | Bearer token do Vercel Cron em `/api/cron/rollover`. |
 | `NEXT_PUBLIC_APP_URL` | — | URL pública do site. |
 | `PLUGGY_CLIENT_ID` / `PLUGGY_CLIENT_SECRET` | Opcional | Credenciais do Open Finance. |
-| `PLUGGY_ITEM_ID` | Opcional | Item/conexão padrão para sincronização manual. |
 | `PLUGGY_WEBHOOK_SECRET` | Opcional | Header `x-webhook-secret` do webhook. |
+| `PLUGGY_ITEM_ID` | Legado | Conexão herdada na migração de bancos antigos para `PluggyConnection`. |
 | `GEMINI_API_KEY` / `GEMINI_MODEL` | Opcional | Análise por IA (Google AI Studio). |
 | `OPENAI_API_KEY` / `OPENAI_MODEL` | Opcional | Alternativa à Gemini. |
 | `APP_URL` | APK | URL que o shell Android carrega. |
 
-> Gere segredos com `openssl rand -hex 32` (ou equivalente). **Não** reutilize a senha de outro serviço.
+> Gere segredos com `openssl rand -hex 32` (ou equivalente). **Não** reutilize senhas de outros serviços.
+
+### Configuração do Google OAuth (opcional)
+
+No Google Cloud Console, cadastre como Authorized Redirect URIs:
+- Produção: `https://SEU-APP.vercel.app/api/auth/google/callback`
+- Desenvolvimento: `http://localhost:3000/api/auth/google/callback`
 
 ---
 
@@ -279,6 +293,10 @@ npm run db:provider sqlite
 
 > ⚠️ O provider é estático no `schema.prisma`. Se você fizer deploy na Vercel com o schema em SQLite e um banco Postgres, o build/runtime falha. **O schema precisa estar em `postgresql` no commit que a Vercel vai buildar.**
 
+### Migração de dados legados
+
+Ao atualizar de uma base antiga, `prisma db push` adiciona as colunas `userId` e as tabelas `User` e `PluggyConnection`. Quando a primeira conta é criada em `/register` com `SETUP_TOKEN`, a rotina `claimLegacyData()` vincula os registros órfãos (`userId = null`), configurações e o `PLUGGY_ITEM_ID` legado ao proprietário — protegida por *advisory lock* no PostgreSQL.
+
 ---
 
 ## ☁️ Deploy grátis (Vercel Hobby + Supabase/Neon)
@@ -309,24 +327,26 @@ npx prisma db push
 3. Framework: **Next.js** (detectado automaticamente). Build: `npm run build`.
 4. Cadastre as variáveis de ambiente de produção:
 
-```
+```env
 DATABASE_URL
 DIRECT_URL
-APP_PASSWORD
 AUTH_SECRET
+SETUP_TOKEN
 CRON_SECRET
-NEXT_PUBLIC_APP_URL=https://seu-app.vercel.app
-APP_URL=https://seu-app.vercel.app
+NEXT_PUBLIC_APP_URL=[https://seu-app.vercel.app](https://seu-app.vercel.app)
+APP_URL=[https://seu-app.vercel.app](https://seu-app.vercel.app)
 # opcionais:
+ADMIN_SECRET
+GOOGLE_CLIENT_ID
+GOOGLE_CLIENT_SECRET
 PLUGGY_CLIENT_ID
 PLUGGY_CLIENT_SECRET
-PLUGGY_ITEM_ID
 PLUGGY_WEBHOOK_SECRET
 GEMINI_API_KEY
 GEMINI_MODEL
 ```
 
-5. Deploy. Abra `/login`, entre com `APP_PASSWORD` e teste.
+5. Deploy. Abra `/register`, crie a primeira conta usando o `SETUP_TOKEN` e teste o login em `/login`.
 6. Verifique `https://seu-app.vercel.app/api/health` → `{ "status": "ok" }`.
 
 **Opção B — CLI**
@@ -347,40 +367,41 @@ npx vercel env add DATABASE_URL production
 { "crons": [{ "path": "/api/cron/rollover", "schedule": "0 3 1 * *" }] }
 ```
 
-- Roda dia 1 de cada mês às 03:00 UTC.
+- Roda dia 1 de cada mês às 03:00 UTC e executa a virada mensal para **todos os usuários**.
 - A Vercel envia `Authorization: Bearer $CRON_SECRET`; o endpoint também aceita `x-cron-secret`.
 - No plano Hobby, crons têm limite de execução diária; um agendamento mensal está dentro do limite.
 - O rollover também pode ser disparado manualmente em **Despesas → Fechar mês e avançar**.
 
 ### Checklist pós-deploy
 
-- [ ] `/login` abre e autentica
+- [ ] `/register` cria conta e `/login` autentica (e-mail/senha ou Google)
 - [ ] Dashboard mostra o mês ativo correto
 - [ ] `/api/health` responde `ok`
 - [ ] Criar um lançamento de teste e apagar
 - [ ] Exportar CSV
 - [ ] Rodar o rollover manualmente e conferir o novo mês
-- [ ] (Se usar Pluggy) sincronizar e testar o webhook
+- [ ] (Se usar Pluggy) conectar banco em **Ajustes → Open Finance** e testar sincronização/webhook
 - [ ] Instalar o PWA no celular
 
 ---
 
 ## 🏦 Open Finance (Pluggy)
 
+Cada usuário conecta e gerencia o próprio banco diretamente pela interface, com conexões isoladas na tabela `PluggyConnection`.
+
 1. Crie uma conta em [dashboard.pluggy.ai](https://dashboard.pluggy.ai) e pegue `clientId`/`clientSecret`.
-2. Preencha `PLUGGY_CLIENT_ID` e `PLUGGY_CLIENT_SECRET`.
-3. Em **Ajustes → Open Finance**, clique em **Gerar connect token** e conclua a conexão no widget/Pluggy.
-4. Copie o `itemId` da conexão para `PLUGGY_ITEM_ID` (ou informe no endpoint).
-5. Clique em **Sincronizar transações** — os últimos 120 dias entram como `PENDING_TRIAGE`.
-6. Configure o webhook no painel do Pluggy:
+2. Preencha `PLUGGY_CLIENT_ID` e `PLUGGY_CLIENT_SECRET` no ambiente.
+3. No app, acesse **Ajustes → Open Finance**, clique em **Gerar connect token** e conclua a conexão no widget da Pluggy.
+4. Clique em **Sincronizar transações** — os últimos 120 dias entram como `PENDING_TRIAGE`.
+5. Configure o webhook no painel da Pluggy:
 
 ```
-POST https://seu-app.vercel.app/api/webhooks/pluggy
+POST [https://seu-app.vercel.app/api/webhooks/pluggy](https://seu-app.vercel.app/api/webhooks/pluggy)
 Header: x-webhook-secret: <PLUGGY_WEBHOOK_SECRET>
 Body: { "event": "...", "itemId": "...", "transactionIds": ["..."] }
 ```
 
-O webhook tenta sincronizar o item ou importar transações específicas. Tudo cai na triagem, com categoria sugerida e vínculo de cartão por `externalId`/nome.
+O webhook identifica o usuário dono da conexão em `PluggyConnection` e importa as transações para a triagem, com categoria sugerida e vínculo de cartão por `externalId`/nome.
 
 > O app **não** movimenta dinheiro nem escreve no banco do Open Finance. A integração é somente leitura. Sem credenciais, o fluxo manual continua funcionando.
 
@@ -402,7 +423,7 @@ O webhook tenta sincronizar o item ou importar transações específicas. Tudo c
 
 Em produção (HTTPS), o service worker é registrado automaticamente. No Chrome Android: menu → **Adicionar à tela inicial**. No iPhone: Safari → Compartilhar → **Adicionar à Tela de Início**.
 
-O service worker usa **network-first** para navegação (dados financeiros nunca ficam em cache) e cache para assets estáticos, com fallback para `/offline`.
+O service worker usa **network-first** para navegação (dados financeiros nunca ficam em cache), cache versionado para assets estáticos (com atualização automática a cada deploy) e fallback para `/offline`.
 
 ### APK (Capacitor)
 
@@ -415,7 +436,7 @@ Pré-requisitos: JDK 21 + Android SDK (Android Studio). Depois:
 npm run cap:add
 
 # 2. Definir a URL do site publicado (no .env ou no ambiente)
-# APP_URL=https://seu-app.vercel.app
+# APP_URL=[https://seu-app.vercel.app](https://seu-app.vercel.app)
 
 # 3. Sincronizar e compilar
 npm run apk
@@ -449,28 +470,17 @@ powershell -ExecutionPolicy Bypass -File scripts/publish.ps1
 bash scripts/publish.sh
 ```
 
-O script:
+O script verifica `git` e `gh`, inicializa o repositório, faz commit do que estiver pendente, cria o repositório `financas-inteligentes` e envia para `origin`.
 
-1. verifica `git` e `gh`;
-2. inicializa o repositório e faz commit do que estiver pendente;
-3. cria o repositório `financas-inteligentes` e envia para `origin`.
-
-**Se o GitHub CLI não estiver instalado**, o script mostra o passo a passo manual. Resumo:
+**Se o GitHub CLI não estiver instalado**, faça manualmente:
 
 ```bash
 git init -b main
 git add .
 git commit -m "feat: finanças inteligentes"
-# crie o repositório em https://github.com/new (sem README)
-git remote add origin https://github.com/SEU_USUARIO/financas-inteligentes.git
+# crie o repositório em [https://github.com/new](https://github.com/new) (sem README)
+git remote add origin [https://github.com/SEU_USUARIO/financas-inteligentes.git](https://github.com/SEU_USUARIO/financas-inteligentes.git)
 git push -u origin main
-```
-
-Instalando o `gh` (opcional):
-
-```powershell
-winget install --id GitHub.cli
-gh auth login
 ```
 
 > O `.gitignore` já protege `.env`, `node_modules`, `.next`, `prisma/*.db` e `android/`. **Confira `git status` antes do primeiro push** e nunca force o commit de segredos.
@@ -482,58 +492,64 @@ gh auth login
 | Rota | Método | Descrição |
 |---|---|---|
 | `/api/health` | GET | Healthcheck público (banco conectado). |
+| `/api/auth/google/callback` | GET | Callback do Google OAuth 2.0 + PKCE. |
 | `/api/summary?mes=YYYY-MM` | GET | Resumo completo do mês + projeção + insights. |
 | `/api/export?mes=YYYY-MM` | GET | CSV do mês (UTF-8 BOM, separador `;`). |
 | `/api/ai/insights` | POST | Análise do mês (IA ou fallback heurístico). Body: `{ "month": "YYYY-MM" }`. |
 | `/api/ai/categorize` | POST | Categoria/titularidade sugeridas. Body: `{ "description": "..." }`. |
-| `/api/pluggy/connect-token` | POST | Gera connect token do Pluggy. |
-| `/api/pluggy/sync` | POST | Sincroniza um item. Body: `{ "itemId": "..." }`. |
+| `/api/pluggy/connect-token` | POST | Gera connect token do Pluggy para o usuário autenticado. |
+| `/api/pluggy/sync` | POST | Sincroniza um item vinculado ao usuário. Body: `{ "itemId": "..." }`. |
 | `/api/webhooks/pluggy` | POST | Webhook autenticado por `x-webhook-secret`. |
-| `/api/cron/rollover` | GET/POST | Rollover com `Authorization: Bearer $CRON_SECRET`. |
+| `/api/cron/rollover` | GET/POST | Rollover mensal de todos os usuários (`Authorization: Bearer $CRON_SECRET`). |
+| `/api/admin/seed-categories` | POST | Seed administrativo protegido por `ADMIN_SECRET`. |
 
-Todas as rotas, exceto health/webhook/cron e assets públicos, exigem sessão válida.
+Todas as rotas, exceto health/auth/webhook/cron/admin e assets públicos, exigem sessão válida.
 
 ---
 
-## 🛡️ Segurança e privacidade
+## 🛡️ Multiusuário, segurança e privacidade
 
-- Sessão single-user por **cookie `fin_session`** HttpOnly, SameSite=Lax, Secure em produção, assinado com HMAC-SHA-256.
-- Middleware protege páginas e APIs; rotas públicas são explicitamente listadas.
-- Login com throttle em memória (10 tentativas / 10 min por IP). Em serverless, o estado não é compartilhado entre instâncias.
-- Webhook do Pluggy exige segredo; cron exige Bearer token.
-- Nenhuma chave de IA ou credencial de banco chega ao cliente.
-- Headers de segurança em `next.config.mjs` (nosniff, frame-options, referrer-policy, permissions-policy).
-- Dados financeiros ficam no seu banco (Supabase/Neon) — não há telemetria própria.
-- Exportação CSV contém dados sensíveis: trate o arquivo como privado.
-- Faça backup periódico do banco (Supabase/Neon oferecem backups no painel).
+| Recurso | Como funciona |
+|---|---|
+| **Isolamento de dados** | Toda leitura/escrita passa por `requireUser()` e filtra por `userId`; IDs de outra conta retornam "não encontrado". |
+| **Cadastro e senhas** | `/register` cria contas com e-mail e senha hasheada via `scrypt`. A primeira conta exige `SETUP_TOKEN` para reivindicar dados legados. |
+| **Google OAuth** | `/login` suporta "Entrar com Google" via OAuth 2.0 + PKCE, com `id_token` validado contra o JWKS do Google. |
+| **Sessão** | Cookie `fin_session` `HttpOnly`, `SameSite=Lax`, `Secure` em produção, assinado com HMAC-SHA-256 (`AUTH_SECRET`) e `sessionVersion` validada no banco. |
+| **Sair de todos** | Incrementa `sessionVersion` no banco e invalida instantaneamente todas as sessões ativas. |
+| **Proteções extras** | Login com throttle em memória (10 tentativas / 10 min por IP), webhooks autenticados por segredo, cron com Bearer token e headers de segurança em `next.config.mjs` (`nosniff`, `frame-options`, `referrer-policy`, `permissions-policy`). |
+| **Privacidade** | Nenhuma chave de IA ou credencial de banco chega ao cliente. Não há telemetria própria; os dados ficam no seu banco (Supabase/Neon). |
 
 ### Limitações conhecidas
 
-- **Single-user**: não há multiusuário, papéis ou compartilhamento de conta.
-- Throttle de login em memória não é distribuído.
+- **Contas independentes:** embora o app seja multiusuário, cada conta é isolada — ainda não há papéis (admin/membro) nem compartilhamento em tempo real de uma mesma carteira entre logins diferentes.
+- Throttle de login em memória não é distribuído entre instâncias serverless.
 - O APK é um shell remoto: sem internet, ele não abre o site (o PWA tem fallback offline limitado).
-- Pluggy importa os últimos **120 dias** por sincronização.
+- A Pluggy importa os últimos **120 dias** por sincronização.
 - IA é opcional e não substitui aconselhamento financeiro.
 - O app não paga contas nem movimenta dinheiro.
 
 ---
 
-## 🧪 Verificações rápidas
+## 🧪 Testes e verificações
 
 ```bash
-# build de produção
+# testes unitários (sessão, senha, redirect, e-mail, CSV e CSRF)
+npm test
+
+# auditoria estática de segurança (rotas, cookies, escopo e segredos)
+npm run test:security
+
+# rodar todos os testes
+npm run test:all
+
+# build de produção e healthcheck
 npm run build
-
-# banco e dados
-npx prisma studio
-
-# health
 curl http://localhost:3000/api/health
 ```
 
 Fluxo funcional para testar manualmente:
 
-1. Entre em `/login`.
+1. Crie uma conta em `/register` (ou entre em `/login`).
 2. Em `/inbox`, atribua um gasto para uma pessoa.
 3. Em `/receber`, confira a cobrança e clique em ✓ (pago).
 4. Copie a mensagem de WhatsApp e confira parcelas + Pix.
@@ -547,65 +563,16 @@ Fluxo funcional para testar manualmente:
 
 - **Parcelas materializadas** em vez de calculadas na leitura: histórico determinístico, rollover simples e consultas rápidas.
 - **Valores derivados no servidor** e funções puras compartilhadas com o cliente, para o simulador usar exatamente as mesmas regras do dashboard.
-- **Arquivamento não apaga**: planos concluídos ficam visíveis em meses anteriores.
+- **Arquivamento não apaga:** planos concluídos ficam visíveis em meses anteriores.
 - **Retenção/recorrência** replicadas no rollover; compras "somente no próximo mês" entram no mês seguinte.
-- **Sem dependências de UI pesadas**: Tailwind + componentes próprios, ícones gerados por script.
-- **Open Finance e IA opcionais**: o app funciona completamente offline dessas integrações.
+- **Revalidação granular e resiliência de UI:** `revalidateApp()` revalida apenas as rotas necessárias sem desmontar o layout inteiro, Server Actions preservam `NEXT_REDIRECT` com tratamento amigável de erros e `error.tsx` / `global-error.tsx` fornecem telas de recuperação.
+- **Sem dependências de UI pesadas:** Tailwind + componentes próprios, ícones gerados por script.
+- **Open Finance e IA opcionais:** o app funciona completamente sem essas integrações.
 
 ---
 
 ## 📄 Licença
 
-Projeto pessoal/privado. Use, adapte e mantenha seus dados em segurança. Não há garantia financeira — confira sempre os valores na fatura do seu banco.
+Distribuído sob a licença **MIT**. Veja o arquivo [LICENSE](./LICENSE) para mais detalhes.
 
----
-
-## 🔐 Multiusuário, login e segurança
-
-O app agora suporta várias contas no mesmo deploy, com isolamento total por `userId`:
-
-| Recurso | Como funciona |
-|---|---|
-| **Cadastro** | `/register` cria a conta com e-mail + senha (hash `scrypt`). A primeira conta exige `SETUP_TOKEN` para reivindicar os dados antigos. |
-| **Login** | `/login` com e-mail/senha **ou** “Entrar com Google” (OAuth 2.0 + PKCE, `id_token` validado contra o JWKS do Google). |
-| **Sessão** | Cookie `HttpOnly`, `SameSite=Lax`, `Secure` em produção, assinado com HMAC (`AUTH_SECRET`), com versão de sessão validada no banco. |
-| **Sair de todos** | Incrementa `sessionVersion` e invalida todos os dispositivos. |
-| **Pluggy** | Cada usuário conecta o próprio banco em **Ajustes → Open Finance**, sem painel externo. As conexões ficam na tabela `PluggyConnection`. |
-| **Cron** | O rollover mensal roda para todos os usuários. |
-| **Privacidade** | Toda leitura/escrita passa por `requireUser()` e filtra por `userId`; IDs de outra conta retornam “não encontrado”. |
-
-### Variáveis de ambiente novas
-
-```env
-AUTH_SECRET="..."            # >= 32 caracteres
-SETUP_TOKEN="..."            # código do primeiro cadastro (fallback: APP_PASSWORD)
-ADMIN_SECRET="..."           # /api/admin/seed-categories
-GOOGLE_CLIENT_ID="..."
-GOOGLE_CLIENT_SECRET="..."
-# opcional: GOOGLE_REDIRECT_URI="https://seu-app.vercel.app/api/auth/google/callback"
-```
-
-No Google Cloud Console, cadastre como redirect URI:
-`https://SEU-APP.vercel.app/api/auth/google/callback` e, para desenvolvimento,
-`http://localhost:3000/api/auth/google/callback`.
-
-### Migração dos dados antigos
-
-`prisma db push` aplica as colunas `userId` opcionais e as novas tabelas `User`/`PluggyConnection`.
-Na primeira conta criada, `claimLegacyData()` vincula os registros órfãos (`userId = null`),
-as configurações e o `PLUGGY_ITEM_ID` legado ao proprietário — protegido por advisory lock no Postgres.
-
-### Testes
-
-```bash
-npm test              # 11 testes de sessão, senha, redirect, e-mail, CSV e CSRF
-npm run test:security # auditoria estática de rotas, cookies, escopo e segredos
-npm run test:all      # ambos
-```
-
-### Correção da “tela preta” ao salvar
-
-- Nunca revalidar o layout inteiro: `revalidateApp()` revalida apenas as rotas do app.
-- Server Actions preservam `NEXT_REDIRECT` e têm `try/catch` com mensagem amigável.
-- `src/app/error.tsx` e `src/app/global-error.tsx` mostram uma tela de recuperação em vez de preto.
-- O service worker sobe de versão e recarrega uma vez quando há deploy novo (evita cache antigo).
+> Aviso: este projeto é uma ferramenta de organização pessoal e não oferece garantia financeira — confira sempre os valores diretamente na fatura do seu banco.
